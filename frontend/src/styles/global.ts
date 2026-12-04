@@ -1,5 +1,18 @@
 import { createGlobalStyle, css } from 'styled-components';
 
+/** Esconde da tela, mas mantém para leitores de tela. */
+export const visuallyHidden = css`
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+`;
+
 export const GlobalStyle = createGlobalStyle`
   *,
   *::before,
@@ -65,6 +78,11 @@ export const GlobalStyle = createGlobalStyle`
     outline-offset: 2px;
   }
 
+  /* Texto só para leitores de tela */
+  .sr-only {
+    ${visuallyHidden}
+  }
+
   ::selection {
     background: ${({ theme }) => theme.colors.destaque.base};
     color: ${({ theme }) => theme.colors.destaque.sobre};
@@ -79,17 +97,4 @@ export const GlobalStyle = createGlobalStyle`
       transition-duration: 0.01ms !important;
     }
   }
-`;
-
-/** Esconde da tela, mas mantém para leitores de tela. */
-export const visuallyHidden = css`
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
 `;

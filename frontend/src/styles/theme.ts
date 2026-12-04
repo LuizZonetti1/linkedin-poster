@@ -40,6 +40,17 @@ export const theme = {
       borda: '#5c2328',
       texto: '#fda4af',
     },
+    /**
+     * Cartão "Como vai aparecer" (Figma 3:68): imita o feed claro do LinkedIn.
+     * No Figma estas cores não são variáveis; ficam aqui para não haver cor solta.
+     */
+    previa: {
+      fundo: '#ffffff',
+      texto: '#101828',
+      textoSecundario: '#475467',
+      midia: '#e4e7ec',
+      avatar: '#d0d5dd',
+    },
   },
 
   fonts: {
@@ -61,6 +72,7 @@ export const theme = {
     md: '0.875rem', // 14
     base: '0.9375rem', // 15
     lg: '1rem', // 16
+    editor: '1.0625rem', // 17
     xl: '1.125rem', // 18
     '2xl': '1.25rem', // 20
     '3xl': '1.5rem', // 24
@@ -71,11 +83,17 @@ export const theme = {
     tight: 1.2,
     base: 1.5,
     relaxed: 1.55,
+    editor: 1.6,
+  },
+
+  letterSpacings: {
+    label: '0.06em',
   },
 
   radii: {
     sm: '6px',
     md: '10px',
+    preview: '12px',
     lg: '14px',
     xl: '16px',
     pill: '999px',
@@ -109,8 +127,21 @@ export const theme = {
     controlLarge: '52px',
     tabBar: '64px',
     listItem: '80px',
+    statusDot: '10px',
+    avatar: '40px',
+    removeIcon: '18px',
+    thumbWidth: '56px',
+    thumbHeight: '40px',
+    thumbWidthMobile: '44px',
+    thumbHeightMobile: '32px',
+    previewMedia: '170px',
+    previewMediaMax: '320px',
+    editorMinHeight: '260px',
+    editorMinHeightMobile: '200px',
+    previewWidth: '380px',
     loginWidth: '400px',
     contentWidth: '960px',
+    editorPageWidth: '1160px',
   },
 
   borderWidths: {
@@ -123,9 +154,14 @@ export const theme = {
   },
 
   /** Abaixo de 768 px vale o layout do frame "Editor — celular". */
+  queries: {
+    mobile: '(max-width: 767px)',
+  },
   media: {
     mobile: '@media (max-width: 767px)',
     desktop: '@media (min-width: 768px)',
+    /** Abaixo disto a prévia do Editor sai da coluna lateral e vai para baixo. */
+    narrow: '@media (max-width: 1099px)',
   },
 } as const;
 

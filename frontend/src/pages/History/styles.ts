@@ -1,5 +1,46 @@
 import styled from 'styled-components';
+import { pageContainer, pageTitle, surfaceCard } from '../../styles/mixins';
 
-export const Container = styled.main`
-  padding: ${({ theme }) => theme.space[40]} ${({ theme }) => theme.space[20]};
+// Figma: Histórico (3:87)
+export const Container = styled.div`
+  ${pageContainer}
+  gap: ${({ theme }) => theme.space[20]};
+`;
+
+export const TitleRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${({ theme }) => `${theme.space[8]} ${theme.space[16]}`};
+`;
+
+export const Title = styled.h1`
+  ${pageTitle}
+`;
+
+export const Subtitle = styled.p`
+  color: ${({ theme }) => theme.colors.texto.secundario};
+  font-size: ${({ theme }) => theme.fontSizes.md};
+`;
+
+export const List = styled.ul`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.space[12]};
+  padding: 0;
+  list-style: none;
+`;
+
+/** UC05 A1: nenhum post ainda. */
+export const Empty = styled.div`
+  ${surfaceCard}
+  align-items: flex-start;
+  gap: ${({ theme }) => theme.space[16]};
+  padding: ${({ theme }) => theme.space[24]};
+
+  p {
+    color: ${({ theme }) => theme.colors.texto.secundario};
+    font-size: ${({ theme }) => theme.fontSizes.base};
+  }
 `;

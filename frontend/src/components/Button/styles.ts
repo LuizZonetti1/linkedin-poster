@@ -1,5 +1,7 @@
 import { LoaderCircle } from 'lucide-react';
-import styled, { css, keyframes } from 'styled-components';
+import { Link } from 'react-router-dom';
+import styled, { css } from 'styled-components';
+import { spin } from '../../styles/animations';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'secondaryAccent';
 export type ButtonSize = 'md' | 'lg';
@@ -93,10 +95,8 @@ export const LinkContainer = styled.a<StyleProps>`
   ${buttonStyles}
 `;
 
-const spin = keyframes`
-  to {
-    transform: rotate(360deg);
-  }
+export const RouterLinkContainer = styled(Link)<StyleProps>`
+  ${buttonStyles}
 `;
 
 export const Spinner = styled(LoaderCircle)`

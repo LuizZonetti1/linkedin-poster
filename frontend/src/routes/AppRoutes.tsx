@@ -1,4 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { AppLayout } from '../components/AppLayout';
+import { LinkedInStatusProvider } from '../contexts/LinkedInStatusContext';
 import { Account } from '../pages/Account';
 import { Editor } from '../pages/Editor';
 import { History } from '../pages/History';
@@ -15,9 +17,17 @@ export function AppRoutes() {
       </Route>
 
       <Route element={<PrivateRoute />}>
-        <Route path={paths.editor} element={<Editor />} />
-        <Route path={paths.history} element={<History />} />
-        <Route path={paths.account} element={<Account />} />
+        <Route
+          element={
+            <LinkedInStatusProvider>
+              <AppLayout />
+            </LinkedInStatusProvider>
+          }
+        >
+          <Route path={paths.editor} element={<Editor />} />
+          <Route path={paths.history} element={<History />} />
+          <Route path={paths.account} element={<Account />} />
+        </Route>
       </Route>
 
       <Route path="*" element={<Navigate to={paths.editor} replace />} />
