@@ -29,25 +29,20 @@ No Supabase, copie a connection string em *Project Settings → Database → Con
 3. Em **Auth**, cadastre a URL de callback: `http://localhost:3333/linkedin/callback` (e a de produção, quando houver).
 4. Copie o Client ID e o Client Secret para o `.env` do backend.
 
-### 3. API
+### 3. API e front
+
+Tudo roda da raiz do repositório:
 
 ```bash
-cd backend
-cp .env.example .env        # preencha as variáveis (tabela abaixo)
-yarn install                # também gera o Prisma Client
-yarn prisma migrate deploy  # cria as tabelas (em desenvolvimento: yarn prisma migrate dev)
-yarn prisma db seed         # cria o usuário único com SEED_EMAIL e SEED_PASSWORD
-yarn dev                    # http://localhost:3333
+cp backend/.env.example backend/.env     # preencha as variáveis (tabela abaixo)
+cp frontend/.env.example frontend/.env   # VITE_API_URL=http://localhost:3333
+yarn                                     # instala backend e frontend e gera o Prisma Client
+yarn prisma migrate deploy               # cria as tabelas
+yarn db:seed                             # cria o usuário único com SEED_EMAIL e SEED_PASSWORD
+yarn dev                                 # API em :3333 e front em :5173, juntos
 ```
 
-### 4. Front
-
-```bash
-cd frontend
-cp .env.example .env        # VITE_API_URL=http://localhost:3333
-yarn install
-yarn dev                    # http://localhost:5173
-```
+O `yarn dev` mostra a saída dos dois com os prefixos `[api]` e `[web]`. Ctrl+C encerra os dois, e se um cair o outro é encerrado também. `backend/` e `frontend/` continuam projetos independentes, cada um com o seu `package.json` e o seu `yarn.lock`: o `package.json` da raiz só repassa os comandos, e dentro de cada pasta os comandos de sempre também funcionam.
 
 Entre com o e-mail e a senha do seed, vá em **Conta → Conectar LinkedIn** e publique. Para testar sem expor nada, use a visibilidade **Só conexões** ou apague o post de teste no LinkedIn logo depois.
 
@@ -79,21 +74,24 @@ A API não sobe se faltar ou estiver inválida alguma variável. A mensagem diz 
 
 ## Comandos
 
-| Onde | Comando | O que faz |
-| --- | --- | --- |
-| backend | `yarn dev` | API com recarga automática |
-| backend | `yarn start` | API sem recarga (produção) |
-| backend | `yarn test` | Testes unitários e de integração, com banco e LinkedIn simulados |
-| backend | `yarn test:coverage` | Testes com cobertura dos services (meta de 70% de linhas, RNF16) |
-| backend | `yarn typecheck` | Checagem de tipos |
-| backend | `yarn lint` | Biome |
-| backend | `yarn prisma migrate dev` | Cria e aplica uma migration nova |
-| backend | `yarn prisma db seed` | Cria o usuário único |
-| backend | `yarn data:delete --email eu@exemplo.com` | Mostra o que seria apagado; com `--confirm`, apaga (RNF22) |
-| frontend | `yarn dev` | Front em desenvolvimento |
-| frontend | `yarn build` | Checagem de tipos + build de produção em `dist/` |
-| frontend | `yarn test` | Testes da lógica de `lib/` e guardas de estrutura e segredos |
-| frontend | `yarn lint` | Biome |
+Todos rodam da raiz:
+
+| Comando | O que faz |
+| --- | --- |
+| `yarn` | Instala as dependências do backend e do frontend e gera o Prisma Client |
+| `yarn dev` | API e front juntos, com recarga automática |
+| `yarn dev:api` / `yarn dev:web` | Só a API ou só o front |
+| `yarn test` | Testes do backend (banco e LinkedIn simulados) e do front |
+| `yarn test:coverage` | Testes do backend com cobertura dos services (meta de 70% de linhas, RNF16) |
+| `yarn typecheck` | Checagem de tipos do backend (a do front roda no `build`) |
+| `yarn lint` / `yarn lint:fix` | Biome no backend, no front e em `scripts/` |
+| `yarn build` | Checagem de tipos + build de produção do front em `frontend/dist/` |
+| `yarn prisma <comando>` | Qualquer comando do Prisma, ex.: `yarn prisma migrate status` |
+| `yarn db:migrate` | Cria e aplica uma migration nova (`prisma migrate dev`) |
+| `yarn db:seed` | Cria o usuário único |
+| `yarn data:delete --email eu@exemplo.com` | Mostra o que seria apagado; com `--confirm`, apaga (RNF22) |
+
+Dentro de `backend/` e `frontend/` continuam valendo os scripts de cada `package.json`, como `yarn start` (API sem recarga, usado em produção).
 
 ## Testes
 
@@ -134,7 +132,6 @@ O sistema guarda e-mail, hash da senha, o identificador (`sub`) e o token do Lin
 Para apagar tudo de um usuário (posts, conexão e conta):
 
 ```bash
-cd backend
 yarn data:delete --email eu@exemplo.com            # mostra o que seria apagado
 yarn data:delete --email eu@exemplo.com --confirm  # apaga, numa transação
 ```

@@ -1,0 +1,21 @@
+{
+  "name": "linkpost",
+  "private": true,
+  "description": "Comandos da raiz: repassam para backend/ e frontend/, que continuam projetos independentes.",
+  "scripts": {
+    "postinstall": "yarn --cwd backend install && yarn --cwd frontend install",
+    "dev": "node scripts/dev.mjs",
+    "dev:api": "yarn --cwd backend dev",
+    "dev:web": "yarn --cwd frontend dev",
+    "build": "yarn --cwd frontend build",
+    "test": "yarn --cwd backend test && yarn --cwd frontend test",
+    "test:coverage": "yarn --cwd backend test:coverage",
+    "typecheck": "yarn --cwd backend typecheck",
+    "lint": "yarn --cwd backend lint && yarn --cwd frontend lint && yarn --cwd backend biome check ../scripts",
+    "lint:fix": "yarn --cwd backend lint:fix && yarn --cwd frontend lint:fix && yarn --cwd backend biome check --write ../scripts",
+    "prisma": "yarn --cwd backend prisma",
+    "db:migrate": "yarn --cwd backend prisma migrate dev",
+    "db:seed": "yarn --cwd backend prisma db seed",
+    "data:delete": "yarn --cwd backend data:delete"
+  }
+}

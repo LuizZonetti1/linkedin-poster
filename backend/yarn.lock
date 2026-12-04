@@ -1006,7 +1006,7 @@
     d3-time-format "4.1.0"
     internmap "2.0.3"
 
-"@vitest/coverage-v8@5.1.2":
+"@vitest/coverage-v8@^5.1.2":
   version "5.1.2"
   resolved "https://registry.yarnpkg.com/@vitest/coverage-v8/-/coverage-v8-5.1.2.tgz#65e91a4b55e1876057a34db40867af9b9f9748c6"
   integrity sha512-VG0JLv0T4kr1fR6QAfe8PTou+Frc4t0u4j+oKgDH3djJpFawzBfGyX14/z56NXoCTNem3OEphzCJhc4DkE62xQ==
