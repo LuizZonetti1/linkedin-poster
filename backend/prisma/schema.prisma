@@ -1,0 +1,69 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// O único usuário do sistema, criado pelo seed (RN01).
+model User {
+  id           String           @id @default(uuid())
+  email        String           @unique
+  /// Só o hash bcrypt (RNF01); nunca sai em resposta nem em log (RNF21).
+  passwordHash String
+  createdAt    DateTime         @default(now())
+  linkedin     LinkedInAccount?
+  posts        Post[]
+}
+
+/// Credencial do LinkedIn. O token vale 60 dias (RN10) e nunca sai em resposta (RNF21).
+model LinkedInAccount {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  personSub   String
+  accessToken String
+  expiresAt   DateTime
+  updatedAt   DateTime @updatedAt
+}
+
+/// RN13: PUBLISHING -> PUBLISHED ou PUBLISHING -> FAILED; reenvio volta para PUBLISHING.
+enum PostStatus {
+  PUBLISHING
+  PUBLISHED
+  FAILED
+}
+
+/// RF11/RN05: Público (padrão) ou Só conexões.
+enum PostVisibility {
+  PUBLIC
+  CONNECTIONS
+}
+
+/// RN03/RN04: no máximo um anexo de arquivo. Link fica em linkUrl.
+enum MediaType {
+  IMAGE
+  VIDEO
+}
+
+model Post {
+  id              String         @id @default(uuid())
+  userId          String
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  text            String
+  mediaType       MediaType?
+  linkUrl         String?
+  visibility      PostVisibility @default(PUBLIC)
+  status          PostStatus     @default(PUBLISHING)
+  linkedinPostUrn String?
+  /// RN14: motivo da última falha de publicação.
+  error           String?
+  createdAt       DateTime       @default(now())
+  /// Marca o início da última tentativa; usado para destravar PUBLISHING interrompido.
+  updatedAt       DateTime       @updatedAt
+  publishedAt     DateTime?
+
+  @@index([userId, createdAt(sort: Desc)])
+}
