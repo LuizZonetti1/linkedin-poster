@@ -9,5 +9,13 @@ export default defineConfig({
     restoreMocks: true,
     unstubGlobals: true,
     env: testEnv,
+    // RNF16: meta de 70% de linhas nos services (yarn test:coverage)
+    coverage: {
+      provider: 'v8',
+      include: ['src/services/**'],
+      reporter: ['text', 'html'],
+      reportsDirectory: 'coverage',
+      thresholds: { lines: 70 },
+    },
   },
 });
