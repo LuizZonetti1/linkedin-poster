@@ -1,0 +1,401 @@
+# Arquitetura — Postador de LinkedIn (uso pessoal)
+
+Dec 3, 2026 · @Luiz
+
+## Visão geral
+
+A v1 é um site só para o Luiz escrever um post, anexar mídia e publicar direto no LinkedIn. São duas aplicações: um front em React + Vite e uma API própria em Node + Express, com PostgreSQL acessado pelo Prisma.
+
+**Fora do escopo da v1:** multiusuário, pagamento (Stripe), agendamento, métricas de engajamento e melhoria do texto com IA (vai para a v2).
+
+### Requisitos funcionais
+
+1. Entrar no site com a conta do LinkedIn.
+2. Escrever o texto do post.
+3. Anexar uma imagem, um vídeo ou um link.
+4. Publicar no perfil pessoal do LinkedIn.
+5. Ver o histórico de posts publicados, com link para cada um.
+
+### Requisitos não funcionais
+
+| Requisito | Meta | Por que importa |
+| --- | --- | --- |
+| Segurança | Nenhuma chave secreta no navegador | Quem abre o DevTools vê tudo que está no front |
+| Custo | Planos gratuitos de banco e hospedagem | É um projeto pessoal |
+| Acesso | Só o usuário do Luiz existe no banco | O site fica público na internet |
+| Padrão | Mesma stack e estrutura de pastas dos outros projetos do Luiz | Fácil de manter e de o Claude Code seguir |
+| Evolução | Dar para virar produto sem reescrever | A ideia de vender continua de pé |
+
+> Arquitetar é decidir onde cada responsabilidade mora e por quê. Cada seção abaixo responde três perguntas: o que é a peça, por que ela está ali e qual seria a alternativa.
+
+## Visão de componentes
+
+&#91;embedded content: arquitetura da v1 · front React, API Express, LinkedIn e PostgreSQL\]
+
+O navegador só conhece a sua API. A API guarda os segredos, fala com o banco pelo Prisma e é a única que chama o LinkedIn. A mídia passa pela API e segue direto para o LinkedIn, sem ficar guardada. Essa separação é a decisão central do projeto; as seções seguintes detalham cada caixa.
+
+## Frontend
+
+O front é uma SPA em React + Vite + TypeScript que só fala com a sua API, via Axios. Ele nunca chama o LinkedIn diretamente e não guarda nenhuma chave secreta.
+
+**O que é uma SPA:** o navegador baixa um pacote de JavaScript uma vez e troca de tela sem recarregar a página. Quem decide qual tela aparece é o `react-router-dom`, no próprio navegador.
+
+### Stack
+
+| Pacote | Papel |
+| --- | --- |
+| Vite + TypeScript | Build e servidor de desenvolvimento |
+| react-router-dom | Rotas e proteção de telas logadas |
+| axios | Cliente HTTP para a API |
+| styled-components | Estilo por tela e por componente |
+| lucide-react | Ícones |
+| Biome | Lint e formatação |
+
+### Estrutura de pastas
+
+```
+frontend/src/
+├─ assets/        # imagens, logo
+├─ components/    # peças reutilizáveis (Button, Input, MediaPreview)
+├─ contexts/      # AuthContext: usuário logado, login, logout
+├─ hooks/         # useAuth, usePosts
+├─ lib/           # api.ts: instância do Axios com interceptors
+├─ pages/
+│  ├─ Login/          index.tsx + styles.ts
+│  ├─ Editor/         index.tsx + styles.ts
+│  ├─ Historico/      index.tsx + styles.ts
+│  └─ ConectarLinkedIn/ index.tsx + styles.ts
+├─ routes/        # AppRoutes + PrivateRoute
+├─ services/      # authService, linkedinService, postsService
+└─ types/         # User, Post, PostStatus
+```
+
+Cada tela é uma pasta com `index.tsx` (lógica e JSX) e `styles.ts` (os styled-components daquela tela). Componentes em `components/` seguem o mesmo par.
+
+### Telas
+
+| Tela | O que faz | Chama |
+| --- | --- | --- |
+| Login | E-mail e senha | `POST /auth/login` |
+| ConectarLinkedIn | Mostra se o LinkedIn está conectado e até quando; botão Conectar | `GET /linkedin/status`, `GET /linkedin/auth-url` |
+| Editor | Texto, anexo (imagem, vídeo ou link), prévia e botão Publicar | `POST /posts` |
+| Historico | Lista de posts com status, link e botão Tentar de novo | `GET /posts`, `POST /posts/:id/retry` |
+
+### Como as camadas conversam
+
+1. A tela (`pages/`) chama um hook ou um service.
+2. O service (`services/postsService.ts`) monta a chamada, ex.: `api.post('/posts', formData)`.
+3. A instância em `lib/api.ts` coloca o header `Authorization: Bearer <token>` em toda requisição (interceptor de request).
+4. Se a API responder 401, o interceptor de response faz logout e manda para o Login.
+
+O token JWT fica no `localStorage` e o `AuthContext` expõe `user`, `signIn` e `signOut`. O `PrivateRoute` redireciona para o Login quem não tem token.
+
+## Autenticação
+
+São duas coisas separadas: o **login no site** (e-mail e senha, bcryptjs + JWT, tudo seu) e a **conexão com o LinkedIn** (OAuth 2.0, feita uma vez e renovada a cada 60 dias). Misturar as duas é o erro mais comum nesse tipo de projeto.
+
+### Os dois tokens do sistema
+
+| Token | Quem emite | Para que serve | Onde fica | Validade |
+| --- | --- | --- | --- | --- |
+| JWT do site | Sua API (`jsonwebtoken`) | Provar à API que é você | `localStorage` do navegador | Você define (ex.: 7 dias) |
+| Access token do LinkedIn | LinkedIn | Postar em seu nome | Banco, tabela `LinkedInAccount` | 60 dias, sem renovação automática |
+
+### Login no site
+
+1. A senha nunca é salva: o banco guarda só o hash gerado pelo `bcryptjs`.
+2. `POST /auth/login` compara a senha com o hash e, se bater, devolve um JWT assinado com `JWT_SECRET` contendo o `userId`.
+3. Toda rota protegida passa pelo middleware `ensureAuthenticated`, que valida o JWT e coloca o `userId` em `req.user`.
+
+**Só você entra:** não existe rota de cadastro. Seu usuário é criado uma vez pelo seed do Prisma (`prisma/seed.ts`), com e-mail e senha vindos do `.env`.
+
+### Conexão com o LinkedIn (OAuth 2.0)
+
+**Autorização ≠ autenticação:** aqui o LinkedIn não diz quem você é para o site; ele dá ao site uma permissão (`w_member_social`) para agir em seu nome.
+
+1. Na tela ConectarLinkedIn, o front chama `GET /linkedin/auth-url` (rota protegida).
+2. A API gera um `state`: um JWT curto (10 min) com o seu `userId`. Ele protege contra CSRF e diz à API, na volta, de quem é a conexão.
+3. A API devolve a URL de autorização do LinkedIn com `client_id`, `redirect_uri`, `state` e os escopos `openid profile w_member_social`. O front faz `window.location.href = url`.
+4. Você aceita no LinkedIn, que redireciona para `GET /linkedin/callback?code=...&state=...` na sua API (rota pública, porque quem chega é o navegador vindo do LinkedIn, sem o seu header).
+5. A API valida o `state`, troca o `code` pelo access token em `https://www.linkedin.com/oauth/v2/accessToken` usando o `client_secret` (por isso essa troca só pode acontecer no servidor).
+6. Com o token, chama `GET https://api.linkedin.com/v2/userinfo` e pega o `sub`. O autor dos posts será `urn:li:person:{sub}`.
+7. Salva token, `sub` e `expiresAt` em `LinkedInAccount` e redireciona o navegador para `FRONTEND_URL/conectar-linkedin?status=ok`.
+
+Quando o token vencer, a API responde com um erro claro (`LINKEDIN_TOKEN_EXPIRED`) e o front leva você para reconectar.
+
+## Banco de dados (PostgreSQL + Prisma)
+
+Três modelos bastam: `User` (você), `LinkedInAccount` (a credencial do LinkedIn) e `Post` (cada post, do envio até a publicação). O Prisma gera as migrations e um cliente tipado a partir do `schema.prisma`.
+
+```
+model User {
+  id           String           @id @default(uuid())
+  email        String           @unique
+  passwordHash String
+  createdAt    DateTime         @default(now())
+  linkedin     LinkedInAccount?
+  posts        Post[]
+}
+
+model LinkedInAccount {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id])
+  personSub   String
+  accessToken String
+  expiresAt   DateTime
+  updatedAt   DateTime @updatedAt
+}
+
+enum PostStatus {
+  PUBLISHING
+  PUBLISHED
+  FAILED
+}
+
+model Post {
+  id              String     @id @default(uuid())
+  userId          String
+  user            User       @relation(fields: [userId], references: [id])
+  text            String
+  mediaType       String?    // image | video
+  linkUrl         String?
+  status          PostStatus @default(PUBLISHING)
+  linkedinPostUrn String?
+  error           String?
+  createdAt       DateTime   @default(now())
+  publishedAt     DateTime?
+}
+```
+
+**Por que um `status`:** publicar envolve várias chamadas ao LinkedIn. Se uma falhar, o post fica `FAILED` com o erro salvo, em vez de sumir. E o `PUBLISHING` evita publicar duas vezes se você clicar o botão de novo.
+
+**Quem protege os dados:** sem RLS, a proteção é do código. Todo service filtra por `userId` vindo do JWT (`where: { userId: req.user.id }`), nunca por um id que veio do body.
+
+**Onde o banco roda:** em aberto. Neon (que você já conhece) ou o Postgres do Supabase, só como banco. Para o Prisma é indiferente: muda só a `DATABASE_URL`.
+
+## Mídia
+
+Na v1 a mídia não é guardada: o arquivo chega na API, vai direto para o LinkedIn e é descartado. Isso elimina um serviço de storage inteiro.
+
+1. O front envia `multipart/form-data` para `POST /posts` com o texto, o link e o arquivo.
+2. O middleware de upload (`multer`, com `memoryStorage`) recebe o arquivo em memória e valida tipo (`image/jpeg`, `image/png`, `image/gif`, `video/mp4`) e tamanho (limite inicial de 50 MB).
+3. O service sobe o buffer para o LinkedIn e cria o post.
+
+**Pacote extra:** o `multer` não estava na sua lista de dependências, mas o Express sozinho não lê upload de arquivos.
+
+**O que se perde:** o histórico não mostra miniatura, e "Tentar de novo" num post com mídia pede o arquivo de novo. Se isso incomodar, a v2 guarda o arquivo num storage (Supabase Storage ou Cloudflare R2).
+
+## Backend (API em Express)
+
+O backend é uma API REST em Node + TypeScript + Express. Ela é a única peça que conhece os segredos (JWT, LinkedIn, banco) e a única que fala com o LinkedIn.
+
+### Stack
+
+| Pacote | Papel |
+| --- | --- |
+| express | Servidor HTTP e rotas |
+| prisma + @prisma/client | Migrations e acesso ao banco |
+| zod | Validação do body, query e `.env` (escolhido no lugar do yup porque gera os tipos TypeScript a partir do schema) |
+| jsonwebtoken | JWT do login e o `state` do OAuth |
+| bcryptjs | Hash da senha |
+| cors | Libera só o `FRONTEND_URL` |
+| dotenv | Carrega o `.env` |
+| multer | Upload de arquivos (pacote extra) |
+| tsx | Roda TypeScript em desenvolvimento (`tsx watch`) |
+| yarn + Biome | Pacotes, lint e formatação |
+
+Para chamar o LinkedIn, o `fetch` nativo do Node já basta; não precisa de Axios no backend.
+
+### Estrutura de pastas
+
+| Pasta | O que mora aqui neste projeto |
+| --- | --- |
+| `config/` | `env.ts` (lê o `.env` e valida com zod: se faltar variável, a API nem sobe), `cors.ts` |
+| `data/` | `prisma.ts`: a instância única do `PrismaClient` |
+| `lib/` | `linkedinClient.ts` (chamadas HTTP ao LinkedIn, headers de versão), `jwt.ts`, `escapeCommentary.ts` |
+| `middleware/` | `ensureAuthenticated`, `validate(schema)`, `upload` (multer), `errorHandler` |
+| `routes/` | `auth.routes.ts`, `linkedin.routes.ts`, `posts.routes.ts`, `index.ts` |
+| `schemes/` | Schemas zod: `loginSchema`, `createPostSchema` |
+| `services/` | Regra de negócio: `AuthService`, `LinkedInService`, `PostsService` |
+| `types/` | `express.d.ts` (`req.user`), tipos das respostas do LinkedIn, `AppError` |
+
+O Prisma fica fora de `src/`, em `prisma/schema.prisma`, `prisma/migrations/` e `prisma/seed.ts`.
+
+### Endpoints
+
+| Método e rota | Protegida | O que faz |
+| --- | --- | --- |
+| `POST /auth/login` | Não | Confere senha, devolve JWT |
+| `GET /auth/me` | Sim | Dados do usuário logado |
+| `GET /linkedin/status` | Sim | Conectado ou não, e `expiresAt` |
+| `GET /linkedin/auth-url` | Sim | Monta a URL de autorização com o `state` |
+| `GET /linkedin/callback` | Não (valida o `state`) | Troca o code pelo token, salva, redireciona ao front |
+| `POST /posts` | Sim | Cria e publica (multipart: texto, link, arquivo) |
+| `GET /posts` | Sim | Histórico, mais recentes primeiro |
+| `POST /posts/:id/retry` | Sim | Tenta publicar de novo um post `FAILED` |
+
+### Caminho de uma requisição
+
+1. `cors` e `express.json()`
+2. Rota (`routes/`)
+3. `ensureAuthenticated` (se protegida)
+4. `upload` (se tiver arquivo) e `validate(schema)` com zod
+5. Service, que usa o Prisma (`data/`) e o LinkedIn (`lib/`)
+6. Erros sobem como `AppError` e o `errorHandler` responde com status e mensagem padronizados
+
+Como não há pasta de controllers, a rota recebe a requisição, chama o service e responde. Toda regra fica no service, para a rota continuar fina.
+
+### Variáveis de ambiente
+
+`PORT`, `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `FRONTEND_URL`, `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, `LINKEDIN_REDIRECT_URI`, `LINKEDIN_API_VERSION`, `SEED_EMAIL`, `SEED_PASSWORD`.
+
+## Integração com o LinkedIn
+
+A publicação usa a Posts API (`POST /rest/posts`) com a permissão `w_member_social`, que vem do produto self-serve "Share on LinkedIn", grátis e sem aprovação. Mídia é enviada antes, por APIs próprias, e o post só referencia o identificador dela.
+
+### Configuração do app
+
+1. Criar o app em developer.linkedin.com (ele exige estar vinculado a uma Página de empresa; pode ser uma página sua só para isso).
+2. Em Products, adicionar **Share on LinkedIn** e **Sign In with LinkedIn using OpenID Connect**.
+3. Em Auth, cadastrar a URL de callback da sua API, local e de produção (`http://localhost:3333/linkedin/callback`).
+4. Copiar client ID e secret para o .env do backend (LINKEDIN\_CLIENT\_ID e LINKEDIN\_CLIENT\_SECRET).
+
+### Headers obrigatórios em toda chamada
+
+- `Authorization: Bearer {access_token}`
+- `LinkedIn-Version: AAAAMM` (ex.: `202611`)
+- `X-Restli-Protocol-Version: 2.0.0`
+
+O LinkedIn aposenta cada versão depois de um tempo (a 202601, por exemplo, sai do ar em 15/01/2027). Guarde a versão numa constante única para trocar em um lugar só.
+
+### Como cada tipo de post é montado
+
+| Tipo | Passos | No corpo do post |
+| --- | --- | --- |
+| Só texto | 1 chamada | `commentary` |
+| Imagem | `POST /rest/images?action=initializeUpload` com `owner` = seu URN → recebe `uploadUrl` + `urn:li:image:…` → `PUT` do arquivo na `uploadUrl` → cria o post | `content.media.id` = URN da imagem |
+| Vídeo | Mesma ideia pela Videos API, mas o upload vem dividido em partes e termina com um `finalizeUpload` | `content.media.id` = URN do vídeo |
+| Link com card | A API não lê a página sozinha: você envia título, descrição e uma miniatura já enviada como imagem | `content.article` |
+
+Na v1, o mais simples para links é colocá-los no próprio texto. O card de artigo fica para depois.
+
+O corpo mínimo leva `author` (`urn:li:person:{sub}`), `commentary`, `visibility: PUBLIC`, `distribution.feedDistribution: MAIN_FEED` e `lifecycleState: PUBLISHED`. A resposta é `201`, e o ID do post vem no header `x-restli-id`. O link público é `https://www.linkedin.com/feed/update/{esse-id}`.
+
+### Pegadinhas
+
+- **Caracteres reservados no texto:** o `commentary` usa um formato próprio (*Little Text Format*). Caracteres como `( ) [ ] { } < > @ | ~ _ *` precisam ser escapados com `\`, senão o post sai cortado. Faça uma função `escapeCommentary()` e teste com textos reais.
+- **Mídia ainda processando:** depois do upload, a imagem pode ficar alguns instantes em `PROCESSING`. Se o post falhar, consulte `GET /rest/images/{urn}` até ficar `AVAILABLE`.
+- **Formatos de imagem:** JPG, PNG e GIF.
+- **Métricas e menções:** ler o engajamento dos seus posts exige uma permissão restrita, e marcar pessoas exige o URN delas, que não é fácil de obter. Ficam fora.
+
+## Segurança
+
+O site fica público e guarda uma credencial que publica em seu nome. A segurança se resume a duas regras: segredo nunca no navegador, e toda rota confere quem está chamando.
+
+### Onde cada segredo mora
+
+| Segredo | Onde fica | Pode ir ao navegador? |
+| --- | --- | --- |
+| `VITE_API_URL` | `.env` do front | Sim: é só um endereço |
+| `JWT_SECRET` | `.env` do backend | Nunca: com ele, qualquer um forja um login |
+| `LINKEDIN_CLIENT_SECRET` | `.env` do backend | Nunca |
+| `DATABASE_URL` | `.env` do backend | Nunca |
+| Access token do LinkedIn | Banco; nenhuma rota o devolve | Nunca |
+| Senha | Banco, só o hash bcrypt | O texto puro nunca é guardado |
+
+Qualquer variável com prefixo `VITE_` vai parar no JavaScript público. Por isso nenhum segredo entra no `.env` do front.
+
+### Ameaças e defesas
+
+| Ameaça | Defesa |
+| --- | --- |
+| Alguém cria conta e usa o site | Não existe rota de cadastro; o único usuário vem do seed |
+| Força bruta na senha | bcrypt deixa cada tentativa lenta; na v2, rate limit em `/auth/login` |
+| Chamada direta à API, sem o front | `ensureAuthenticated` em toda rota, exceto login e callback |
+| Outro site chamando a API pelo navegador | `cors` liberado só para o `FRONTEND_URL` |
+| Callback do LinkedIn forjado (CSRF) | `state` assinado e com validade curta |
+| Acesso a post de outro usuário | Services sempre filtram por `req.user.id` |
+| Upload de arquivo enorme ou estranho | multer com limite de tamanho e lista de tipos permitidos |
+| Chave vazada no GitHub | `.env` no `.gitignore`, com um `.env.example` versionado |
+
+## Fluxos de ponta a ponta
+
+São três fluxos. Se você consegue narrar cada um sem olhar o documento, entendeu a arquitetura.
+
+### 1. Login
+
+1. Na tela Login, o `AuthContext` chama `authService.login(email, senha)` → `POST /auth/login`.
+2. O `AuthService` busca o `User` pelo e-mail e compara a senha com `bcrypt.compare`.
+3. Se bater, devolve `{ token, user }`. O front salva o token no `localStorage` e vai para o Editor.
+
+### 2. Conectar o LinkedIn (a cada 60 dias)
+
+1. A tela ConectarLinkedIn chama `GET /linkedin/auth-url` e redireciona o navegador para a URL recebida.
+2. Você aceita a permissão no LinkedIn.
+3. O LinkedIn chama `GET /linkedin/callback` na API, que valida o `state`, troca o code pelo token, busca o `sub` e salva em `LinkedInAccount`.
+4. A API redireciona o navegador de volta para a tela, agora mostrando "Conectado até dd/mm".
+
+### 3. Publicar
+
+1. No Editor, você escreve, anexa e clica Publicar. O front envia `POST /posts` com `FormData`.
+2. `ensureAuthenticated` → `upload` (multer) → `validate(createPostSchema)`.
+3. O `PostsService` cria o `Post` com `status = PUBLISHING` e busca o `LinkedInAccount`. Se não existir ou estiver vencido: `LINKEDIN_TOKEN_EXPIRED`.
+4. Se houver mídia: `initializeUpload` → `PUT` do buffer na `uploadUrl` → guarda o URN da mídia.
+5. `POST /rest/posts` com o texto escapado e o URN da mídia.
+6. Sucesso: grava `linkedinPostUrn`, `publishedAt` e `status = PUBLISHED`. Falha: `status = FAILED` + `error`.
+7. A API responde com o post; o front mostra o link ou o erro.
+
+## Repositório, ambientes e deploy
+
+Um repositório com duas pastas, `backend/` e `frontend/`, cada uma com o próprio `package.json`, `.env` e `biome.json`.
+
+```
+linkedin-poster/
+├─ backend/
+│  ├─ prisma/        # schema.prisma, migrations/, seed.ts
+│  ├─ src/           # config, data, lib, middleware, routes, schemes, services, types
+│  │  └─ server.ts
+│  └─ .env.example
+└─ frontend/
+   ├─ src/           # assets, components, contexts, hooks, lib, pages, routes, services, types
+   └─ .env.example
+```
+
+**Migrations em vez de mexer no banco na mão:** cada mudança vira uma pasta em `prisma/migrations/` (`yarn prisma migrate dev`). Dá para recriar o banco do zero e revisar o histórico, o tipo de prática que diferencia um projeto de portfólio.
+
+### Ambientes
+
+| Ambiente | Front | API | Banco |
+| --- | --- | --- | --- |
+| Local | `yarn dev` (localhost:5173) | `yarn dev` = `tsx watch src/server.ts` (localhost:3333) | Postgres na nuvem (branch de dev) ou Docker |
+| Produção | Vercel | Render ou Railway (em aberto) | Neon ou Supabase (em aberto) |
+
+O app do LinkedIn precisa das duas URLs de callback cadastradas: a local e a de produção. Para testar sem expor nada, publique com visibilidade `CONNECTIONS` ou apague o post de teste logo depois.
+
+## Decisões de arquitetura (ADRs)
+
+Um ADR (*Architecture Decision Record*) registra uma decisão, as alternativas e o custo de cada uma. Daqui a seis meses, ele responde "por que eu fiz assim?".
+
+| # | Decisão | Alternativa considerada | Por que esta | O que se perde |
+| --- | --- | --- | --- | --- |
+| 1 | API própria em Express + Prisma | Supabase como backend completo | Stack e padrão de pastas que o Luiz já usa; controle total; nada preso a um fornecedor | Mais código para escrever: login, validação, erros |
+| 2 | Login próprio (bcrypt + JWT) separado da conexão com o LinkedIn | Entrar com o LinkedIn | O site não depende do token do LinkedIn estar válido para abrir; papel de cada token fica claro | Um fluxo a mais (conectar) |
+| 3 | Sem rota de cadastro; usuário via seed | Cadastro + allowlist | Uso pessoal; menor superfície de ataque | Reabrir na versão produto |
+| 4 | Segredos só no backend | Chamar o LinkedIn do front | Única forma de não expor o client secret e o token | Toda ação passa pela API |
+| 5 | Mídia vai direto ao LinkedIn, sem storage | Guardar no Supabase Storage ou R2 | Um serviço a menos | Sem miniatura no histórico; retry com mídia pede o arquivo de novo |
+| 6 | Publicação síncrona (o front espera) | Fila + worker | Um post por vez, termina em segundos | Vídeos grandes deixam a requisição longa |
+| 7 | zod em vez de yup | yup | Tipos TypeScript gerados do schema; o mesmo zod valida o `.env` | Nenhuma relevante |
+| 8 | Sem controllers: rota chama service | Camada de controllers | Segue o padrão dos outros projetos do Luiz | Rotas podem engordar se a regra vazar do service |
+
+## Próximos passos
+
+A arquitetura da v1 aguenta as próximas etapas sem reescrita: cada uma acrescenta peças, não troca as existentes.
+
+| Etapa | O que entra | Peças novas |
+| --- | --- | --- |
+| v2: melhorar com IA | Botão que reescreve o texto antes de publicar | `POST /posts/improve` + API do Claude (`ANTHROPIC_API_KEY` no backend), tela de comparar versões |
+| v2: agendamento | Escolher data e hora do post | Campo `scheduledAt`, status `SCHEDULED`, um job (`node-cron`) que publica os vencidos; exige guardar a mídia |
+| v2: storage de mídia | Miniaturas e retry sem reenviar | Supabase Storage ou R2 + campo `mediaKey` |
+| v3: vários usuários | Abrir para outras pessoas | Rota de cadastro, token do LinkedIn criptografado, limite de uso por usuário |
+| v3: pagamento | Plano pago simbólico | Stripe Checkout + rota de webhook + modelo `Subscription` |
