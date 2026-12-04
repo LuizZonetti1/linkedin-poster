@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { describe, expect, it } from 'vitest';
-import { type SeedDb, seedEnvSchema, seedUser } from '../prisma/seedUser';
+import { type SeedDb, seedEnvSchema, seedUser } from '../../prisma/seedUser';
 
 function createFakeDb() {
   const users: { id: string; email: string; passwordHash: string }[] = [];

@@ -7,7 +7,10 @@ const envSchema = z.object({
   DATABASE_URL: z.url(),
   JWT_SECRET: z.string().min(32, 'deve ter pelo menos 32 caracteres'),
   // RN09: a sessão no site dura 7 dias
-  JWT_EXPIRES_IN: z.string().min(1).default('7d'),
+  JWT_EXPIRES_IN: z
+    .string()
+    .regex(/^\d+[smhdwy]?$/, 'use um número seguido de s, m, h, d, w ou y, ex.: 7d')
+    .default('7d'),
   FRONTEND_URL: z.url(),
   LINKEDIN_CLIENT_ID: z.string().min(1),
   LINKEDIN_CLIENT_SECRET: z.string().min(1),

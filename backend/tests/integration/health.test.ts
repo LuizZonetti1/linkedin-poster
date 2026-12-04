@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { app } from '../src/app';
+import { app } from '../../src/app';
 
 describe('GET /health', () => {
   it('responde 200 com status ok', async () => {

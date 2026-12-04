@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseEnv } from '../src/config/env';
-import { testEnv } from './helpers/testEnv';
+import { parseEnv } from '../../src/config/env';
+import { testEnv } from '../helpers/testEnv';
 
 describe('parseEnv', () => {
   it('aceita um ambiente completo', () => {
