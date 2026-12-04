@@ -1,3 +1,4 @@
+
 # LinkPost
 
 Sistema web de uso pessoal para escrever um post, anexar mídia (imagem, vídeo ou link) e publicar no LinkedIn pela API oficial.
