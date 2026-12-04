@@ -1,0 +1,38 @@
+import 'dotenv/config';
+import { z } from 'zod';
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(3333),
+  DATABASE_URL: z.url(),
+  JWT_SECRET: z.string().min(32, 'deve ter pelo menos 32 caracteres'),
+  // RN09: a sessão no site dura 7 dias
+  JWT_EXPIRES_IN: z.string().min(1).default('7d'),
+  FRONTEND_URL: z.url(),
+  LINKEDIN_CLIENT_ID: z.string().min(1),
+  LINKEDIN_CLIENT_SECRET: z.string().min(1),
+  LINKEDIN_REDIRECT_URI: z.url(),
+  // RNF18: versão da API do LinkedIn configurável, no formato AAAAMM
+  LINKEDIN_API_VERSION: z.string().regex(/^\d{6}$/, 'use o formato AAAAMM, ex.: 202611'),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+/**
+ * Valida as variáveis de ambiente. Em caso de erro, a mensagem cita só os nomes
+ * das variáveis e o motivo, nunca os valores (que podem ser segredos).
+ */
+export function parseEnv(source: NodeJS.ProcessEnv): Env {
+  const result = envSchema.safeParse(source);
+
+  if (!result.success) {
+    const problems = result.error.issues
+      .map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`)
+      .join('\n');
+    throw new Error(`Variáveis de ambiente inválidas ou ausentes:\n${problems}`);
+  }
+
+  return result.data;
+}
+
+export const env = parseEnv(process.env);
