@@ -122,6 +122,7 @@ function defaultResponse(operation: Operation, url: URL, body: unknown): Respons
 export function createFakeLinkedIn() {
   const calls: RecordedCall[] = [];
   const failures = new Map<Operation, { failure: Failure; remaining: number }>();
+  const latencies = new Map<Operation, number>();
 
   const fetchMock = vi.fn(async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
@@ -129,6 +130,9 @@ export function createFakeLinkedIn() {
     const operation = identify(method, url);
     const body = readBody(init.body);
     calls.push({ operation, method, url, headers: new Headers(init.headers), body });
+
+    const latency = latencies.get(operation);
+    if (latency) await new Promise((resolve) => setTimeout(resolve, latency));
 
     const planned = failures.get(operation);
     if (planned && planned.remaining > 0) {
@@ -160,6 +164,10 @@ export function createFakeLinkedIn() {
     /** Faz a operação ficar sem resposta (falha de rede) nas próximas `times` chamadas. */
     networkError(operation: Operation, times = Number.POSITIVE_INFINITY) {
       failures.set(operation, { failure: { kind: 'network' }, remaining: times });
+    },
+    /** Faz a operação demorar, como o LinkedIn real, para simular requisições sobrepostas. */
+    slowDown(operation: Operation, ms: number) {
+      latencies.set(operation, ms);
     },
   };
 }

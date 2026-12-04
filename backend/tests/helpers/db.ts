@@ -30,3 +30,41 @@ export async function createUser(email = DEFAULT_EMAIL, password = DEFAULT_PASSW
 export function authHeader(userId: string) {
   return `Bearer ${signSessionToken(userId)}`;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Conexão com o LinkedIn válida por 30 dias (ou até `expiresAt`). */
+export async function connectLinkedIn(
+  userId: string,
+  expiresAt = new Date(Date.now() + 30 * DAY_MS),
+  accessToken = 'token-do-linkedin-falso',
+) {
+  await db.linkedInAccount.create({
+    data: { userId, personSub: 'abc123', accessToken, expiresAt },
+  });
+}
+
+/** Usuário logado e com o LinkedIn conectado: o cenário padrão de publicação. */
+export async function createConnectedUser() {
+  const user = await createUser();
+  await connectLinkedIn(user.id);
+  return { user, auth: authHeader(user.id) };
+}
+
+type PostSeed = {
+  text?: string;
+  status?: 'PUBLISHING' | 'PUBLISHED' | 'FAILED';
+  mediaType?: 'IMAGE' | 'VIDEO' | null;
+  linkUrl?: string | null;
+  linkedinPostUrn?: string | null;
+  error?: string | null;
+  createdAt?: Date;
+  updatedAt?: Date;
+};
+
+export async function createPost(userId: string, seed: PostSeed = {}) {
+  const post = await db.post.create({
+    data: { userId, text: seed.text ?? 'Post de teste', ...seed },
+  });
+  return post as { id: string; status: string; createdAt: Date };
+}

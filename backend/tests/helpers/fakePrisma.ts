@@ -103,7 +103,15 @@ class PrismaLikeError extends Error {
   }
 }
 
-type ModelOptions = { defaults: () => Row; unique?: string[]; hasUpdatedAt?: boolean };
+/** Índice único parcial: `fields` únicos só entre as linhas que passam em `where`. */
+type PartialUnique = { name: string; fields: string[]; where: Where };
+
+type ModelOptions = {
+  defaults: () => Row;
+  unique?: string[];
+  partialUnique?: PartialUnique[];
+  hasUpdatedAt?: boolean;
+};
 
 export class FakeModel {
   rows: Row[] = [];
@@ -122,6 +130,16 @@ export class FakeModel {
       if (this.rows.some((row) => row !== ignore && sameValue(row[field], candidate[field]))) {
         throw new PrismaLikeError('P2002', `${this.name}.${field} duplicado`);
       }
+    }
+    for (const index of this.options.partialUnique ?? []) {
+      if (!matches(candidate, index.where)) continue;
+      const clash = this.rows.some(
+        (row) =>
+          row !== ignore &&
+          matches(row, index.where) &&
+          index.fields.every((field) => sameValue(row[field], candidate[field])),
+      );
+      if (clash) throw new PrismaLikeError('P2002', `${index.name} violado`);
     }
   }
 
@@ -219,6 +237,10 @@ export function createFakePrisma() {
       updatedAt: new Date(),
       publishedAt: null,
     }),
+    // Espelha a migration 20261204090000_um_post_publicando_por_usuario (RN07)
+    partialUnique: [
+      { name: 'Post_userId_publishing_key', fields: ['userId'], where: { status: 'PUBLISHING' } },
+    ],
     hasUpdatedAt: true,
   });
 
