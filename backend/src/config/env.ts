@@ -1,23 +1,33 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().positive().default(3333),
-  DATABASE_URL: z.url(),
-  JWT_SECRET: z.string().min(32, 'deve ter pelo menos 32 caracteres'),
-  // RN09: a sessão no site dura 7 dias
-  JWT_EXPIRES_IN: z
-    .string()
-    .regex(/^\d+[smhdwy]?$/, 'use um número seguido de s, m, h, d, w ou y, ex.: 7d')
-    .default('7d'),
-  FRONTEND_URL: z.url(),
-  LINKEDIN_CLIENT_ID: z.string().min(1),
-  LINKEDIN_CLIENT_SECRET: z.string().min(1),
-  LINKEDIN_REDIRECT_URI: z.url(),
-  // RNF18: versão da API do LinkedIn configurável, no formato AAAAMM
-  LINKEDIN_API_VERSION: z.string().regex(/^\d{6}$/, 'use o formato AAAAMM, ex.: 202611'),
-});
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().positive().default(3333),
+    DATABASE_URL: z.url(),
+    JWT_SECRET: z.string().min(32, 'deve ter pelo menos 32 caracteres'),
+    // RN09: a sessão no site dura 7 dias
+    JWT_EXPIRES_IN: z
+      .string()
+      .regex(/^\d+[smhdwy]?$/, 'use um número seguido de s, m, h, d, w ou y, ex.: 7d')
+      .default('7d'),
+    FRONTEND_URL: z.url(),
+    LINKEDIN_CLIENT_ID: z.string().min(1),
+    LINKEDIN_CLIENT_SECRET: z.string().min(1),
+    LINKEDIN_REDIRECT_URI: z.url(),
+    // RNF18: versão da API do LinkedIn configurável, no formato AAAAMM
+    LINKEDIN_API_VERSION: z.string().regex(/^\d{6}$/, 'use o formato AAAAMM, ex.: 202611'),
+  })
+  .superRefine((data, ctx) => {
+    // RNF06: em produção, o front e o retorno do OAuth só por HTTPS
+    if (data.NODE_ENV !== 'production') return;
+    for (const key of ['FRONTEND_URL', 'LINKEDIN_REDIRECT_URI'] as const) {
+      if (!data[key].startsWith('https://')) {
+        ctx.addIssue({ code: 'custom', path: [key], message: 'em produção, use uma URL https://' });
+      }
+    }
+  });
 
 export type Env = z.infer<typeof envSchema>;
 

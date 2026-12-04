@@ -32,6 +32,20 @@ describe('parseEnv', () => {
     );
   });
 
+  it('exige https no front e no retorno do OAuth em produção (RNF06)', () => {
+    expect(() => parseEnv({ ...testEnv, NODE_ENV: 'production' })).toThrow(
+      /FRONTEND_URL: em produção, use uma URL https:\/\/[\s\S]*LINKEDIN_REDIRECT_URI/,
+    );
+
+    const env = parseEnv({
+      ...testEnv,
+      NODE_ENV: 'production',
+      FRONTEND_URL: 'https://linkpost.exemplo.com',
+      LINKEDIN_REDIRECT_URI: 'https://api.linkpost.exemplo.com/linkedin/callback',
+    });
+    expect(env.NODE_ENV).toBe('production');
+  });
+
   it('recusa JWT_SECRET curto', () => {
     expect(() => parseEnv({ ...testEnv, JWT_SECRET: 'curto' })).toThrow(/JWT_SECRET/);
   });

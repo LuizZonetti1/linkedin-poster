@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "data:delete": "tsx prisma/deleteUser.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "~7.10.1",
