@@ -9,7 +9,9 @@ import { vi } from 'vitest';
 export const FAKE_ACCESS_TOKEN = 'token-do-linkedin-falso';
 export const FAKE_SUB = 'abc123';
 export const FAKE_POST_URN = 'urn:li:share:7000000000000000001';
-export const FAKE_IMAGE_URN = 'urn:li:image:C4E10AQIMAGEM';
+/** Cada initializeUpload de imagem recebe um URN novo: o 1º, o 2º… do teste. */
+export const fakeImageUrn = (sequence: number) => `urn:li:image:C4E10AQIMAGEM${sequence}`;
+export const FAKE_IMAGE_URN = fakeImageUrn(1);
 export const FAKE_VIDEO_URN = 'urn:li:video:C5505AQVIDEO';
 export const SIXTY_DAYS_SECONDS = 60 * 24 * 60 * 60;
 export const VIDEO_PART_SIZE = 4 * 1024 * 1024;
@@ -71,7 +73,13 @@ function json(data: unknown, status = 200, headers: Record<string, string> = {})
   });
 }
 
-function defaultResponse(operation: Operation, url: URL, body: unknown): Response {
+/** `sequence` conta as chamadas a esta operação no teste, a partir de 1. */
+function defaultResponse(
+  operation: Operation,
+  url: URL,
+  body: unknown,
+  sequence: number,
+): Response {
   switch (operation) {
     case 'oauth.accessToken':
       return json({
@@ -84,8 +92,8 @@ function defaultResponse(operation: Operation, url: URL, body: unknown): Respons
     case 'images.initializeUpload':
       return json({
         value: {
-          uploadUrl: 'https://www.linkedin.com/dms-uploads/image-1?assinatura=secreta',
-          image: FAKE_IMAGE_URN,
+          uploadUrl: `https://www.linkedin.com/dms-uploads/image-${sequence}?assinatura=secreta`,
+          image: fakeImageUrn(sequence),
           uploadUrlExpiresAt: Date.now() + 60_000,
         },
       });
@@ -130,6 +138,7 @@ export function createFakeLinkedIn() {
     const operation = identify(method, url);
     const body = readBody(init.body);
     calls.push({ operation, method, url, headers: new Headers(init.headers), body });
+    const sequence = calls.filter((call) => call.operation === operation).length;
 
     const latency = latencies.get(operation);
     if (latency) await new Promise((resolve) => setTimeout(resolve, latency));
@@ -140,7 +149,7 @@ export function createFakeLinkedIn() {
       if (planned.failure.kind === 'network') throw new TypeError('fetch failed');
       return json(planned.failure.body, planned.failure.status);
     }
-    return defaultResponse(operation, url, body);
+    return defaultResponse(operation, url, body, sequence);
   });
 
   return {
