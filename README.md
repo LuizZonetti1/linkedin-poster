@@ -1,6 +1,6 @@
 # LinkPost
 
-Sistema web de uso pessoal para escrever um post, anexar uma imagem, um vídeo ou um link e publicar no seu perfil do LinkedIn pela API oficial. Tem histórico com o status de cada envio e reenvio dos que falharam.
+Sistema web de uso pessoal para escrever um post, anexar até 20 imagens, um vídeo ou um link e publicar no seu perfil do LinkedIn pela API oficial. Tem histórico com o status de cada envio e reenvio dos que falharam.
 
 - Requisitos: [docs/requisitos.md](docs/requisitos.md)
 - Arquitetura e ADRs: [docs/arquitetura.md](docs/arquitetura.md)
@@ -95,8 +95,8 @@ Dentro de `backend/` e `frontend/` continuam valendo os scripts de cada `package
 
 ## Testes
 
-- **Backend:** 137 testes. O Prisma é substituído por um banco em memória (`tests/helpers/fakePrisma.ts`), que emula inclusive o índice único parcial. O LinkedIn é substituído por um `fetch` falso (`tests/helpers/fakeLinkedIn.ts`), que responde como a API real e simula erros, falta de rede e lentidão. `yarn test` não precisa de banco nem de internet. A cobertura dos services está em 95% das linhas.
-- **Front:** 46 testes de lógica pura (sessão, datas no fuso de Brasília, validação de arquivo, interceptors do Axios, contador, status da conexão). Há também guardas que falham se uma tela ou componente sair do par `index.tsx` + `styles.ts`, se o código ler outra variável de ambiente além de `VITE_API_URL` ou se aparecer cor fora de `styles/theme.ts`. Não há testes de componente, porque eles exigiriam jsdom e Testing Library, que estão fora da stack. As telas foram conferidas no navegador em 1280, 390 e 360 px.
+- **Backend:** 149 testes. O Prisma é substituído por um banco em memória (`tests/helpers/fakePrisma.ts`), que emula inclusive o índice único parcial. O LinkedIn é substituído por um `fetch` falso (`tests/helpers/fakeLinkedIn.ts`), que responde como a API real e simula erros, falta de rede e lentidão. `yarn test` não precisa de banco nem de internet. A cobertura dos services está em 95% das linhas.
+- **Front:** 54 testes de lógica pura (sessão, datas no fuso de Brasília, validação de arquivo, interceptors do Axios, contador, status da conexão). Há também guardas que falham se uma tela ou componente sair do par `index.tsx` + `styles.ts`, se o código ler outra variável de ambiente além de `VITE_API_URL` ou se aparecer cor fora de `styles/theme.ts`. Não há testes de componente, porque eles exigiriam jsdom e Testing Library, que estão fora da stack. As telas foram conferidas no navegador em 1280, 390 e 360 px.
 
 ## Decisões
 
@@ -110,9 +110,11 @@ As decisões de arquitetura estão nos ADRs de [docs/arquitetura.md](docs/arquit
 | Retorno do OAuth        | A API redireciona para `/conta?status=ok\|cancelled\|invalid_state\|error`                                                                                                                             | No Figma, "Conectar LinkedIn" e "Trocar senha" viraram uma tela só, **Conta**. Os docs citavam `/conectar-linkedin`                                         |
 | `state` do OAuth      | JWT assinado com finalidade própria, válido por 10 minutos                                                                                                                                          | RNF05 sem guardar nada no banco                                                                                                                                      |
 | Sem duplicidade (RN07)  | Índice único parcial no banco: no máximo um post `PUBLISHING` por usuário                                                                                                                       | Duas requisições simultâneas não passam nem com corrida. Um `PUBLISHING` com mais de 10 minutos (API caiu no meio) vira `FAILED` para não travar o usuário |
-| Reenvio (UC06)          | `updateMany` atômico de `FAILED` para `PUBLISHING`; se o post tinha mídia, o arquivo precisa vir de novo e ser do mesmo tipo                                                                  | RN08, e a mídia não é guardada                                                                                                                                    |
+| Reenvio (UC06)          | `updateMany` atômico de `FAILED` para `PUBLISHING`; se o post tinha mídia, os arquivos precisam vir de novo, do mesmo tipo e na mesma quantidade (`mediaCount`)                                       | RN08, e a mídia não é guardada                                                                                                                                       |
 | Mídia em processamento | Se o LinkedIn recusar o post logo após o upload, a API tenta de novo após 2 s e 4 s                                                                                                                 | A arquitetura sugeria consultar `GET /rest/images/{urn}`, mas a permissão `w_member_social` não permite essa leitura                                           |
 | Vídeo                  | Upload em partes de 4 MB, com os ETags na ordem do `finalizeUpload`                                                                                                                                 | Formato da Videos API                                                                                                                                                |
+| Várias imagens (RN03)   | Até 20 imagens num post, com `content.multiImage`; uma só usa `content.media`. Vão ao LinkedIn 4 por vez, e o post mantém a ordem escolhida. Vídeo vai sozinho                                        | Limite e formato da MultiImage API; o LinkedIn não aceita imagem com vídeo                                                                                           |
+| Tamanho dos arquivos    | 50 MB por arquivo e 100 MB somando os do post. O total é conferido pelo `Content-Length` antes de ler o corpo                                                                                         | Os arquivos ficam em memória até irem ao LinkedIn; 20 × 50 MB não cabe num plano gratuito                                                                            |
 | Link (RF10)             | Vai ao fim do texto, após uma linha em branco; o contador do front já inclui o link                                                                                                                 | Card de artigo é o RFF05, da v2                                                                                                                                     |
 | Texto do post           | `escapeCommentary` escapa os caracteres reservados do *Little Text Format*. `#` só é escapado quando não começa uma hashtag                                                                 | Sem isso o post sai cortado; com o escape total, as hashtags deixariam de funcionar                                                                                  |
 | Prisma 7                | Generator `prisma-client` com saída em `src/generated/` (fora do Git, gerado no `postinstall`) + `@prisma/adapter-pg`                                                                        | Padrão atual do Prisma                                                                                                                                              |
@@ -127,7 +129,7 @@ As decisões de arquitetura estão nos ADRs de [docs/arquitetura.md](docs/arquit
 
 ## Privacidade e exclusão de dados (RNF22)
 
-O sistema guarda e-mail, hash da senha, o identificador (`sub`) e o token do LinkedIn e os dados dos posts (texto, link, tipo de anexo, status). Imagens e vídeos não são guardados.
+O sistema guarda e-mail, hash da senha, o identificador (`sub`) e o token do LinkedIn e os dados dos posts (texto, link, tipo e quantidade de anexos, status). Imagens e vídeos não são guardados.
 
 Para apagar tudo de um usuário (posts, conexão e conta):
 
@@ -160,7 +162,7 @@ Onde cada requisito funcional está no código e nos testes (a matriz RF × caso
 | RF05 Conectar             | `GET /linkedin/auth-url`, `GET /linkedin/callback` | Conta                                  | `linkedin.test.ts`, `linkedinClient.test.ts`, `jwt.test.ts`               |
 | RF06 Aviso de expiração | status `EXPIRING_SOON` e `EXPIRED`                 | Aviso em todas as telas, Conta         | `linkedin.test.ts`, `linkedinStatus.test.ts`                                |
 | RF07 Texto                | `POST /posts`                                        | Editor                                 | `posts.test.ts`, `escapeCommentary.test.ts`                                 |
-| RF08 Imagem               | Images API                                             | Editor                                 | `posts.test.ts`, `fileSignature.test.ts`, `media.test.ts`                 |
+| RF08 Imagens              | Images API; `multiImage` com 2 a 20                    | Editor                                 | `posts.test.ts`, `fileSignature.test.ts`, `media.test.ts`                       |
 | RF09 Vídeo               | Videos API, em partes                                  | Editor                                 | `posts.test.ts`, `media.test.ts`                                            |
 | RF10 Link                 | link no fim do texto                                   | Editor                                 | `posts.test.ts`, `post.test.ts`                                             |
 | RF11 Visibilidade         | `visibility`                                         | Editor                                 | `posts.test.ts`                                                               |

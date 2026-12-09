@@ -12,7 +12,7 @@ A v1 é um site só para o Luiz escrever um post, anexar mídia e publicar diret
 
 1. Entrar no site com a conta do LinkedIn.
 2. Escrever o texto do post.
-3. Anexar uma imagem, um vídeo ou um link.
+3. Anexar até 20 imagens, um vídeo ou um link.
 4. Publicar no perfil pessoal do LinkedIn.
 5. Ver o histórico de posts publicados, com link para cada um.
 
@@ -159,6 +159,7 @@ model Post {
   user            User       @relation(fields: [userId], references: [id])
   text            String
   mediaType       String?    // image | video
+  mediaCount      Int        @default(0) // até 20 imagens ou 1 vídeo
   linkUrl         String?
   status          PostStatus @default(PUBLISHING)
   linkedinPostUrn String?
@@ -178,13 +179,13 @@ model Post {
 
 Na v1 a mídia não é guardada: o arquivo chega na API, vai direto para o LinkedIn e é descartado. Isso elimina um serviço de storage inteiro.
 
-1. O front envia `multipart/form-data` para `POST /posts` com o texto, o link e o arquivo.
-2. O middleware de upload (`multer`, com `memoryStorage`) recebe o arquivo em memória e valida tipo (`image/jpeg`, `image/png`, `image/gif`, `video/mp4`) e tamanho (limite inicial de 50 MB).
-3. O service sobe o buffer para o LinkedIn e cria o post.
+1. O front envia `multipart/form-data` para `POST /posts` com o texto, o link e os arquivos (o campo `file` se repete, um por arquivo, na ordem do post).
+2. O middleware de upload (`multer`, com `memoryStorage`) recebe os arquivos em memória e valida tipo (`image/jpeg`, `image/png`, `image/gif`, `video/mp4`), quantidade (até 20) e tamanho (50 MB por arquivo, 100 MB no total). O total é conferido pelo `Content-Length` antes de ler, para um envio grande demais não ocupar a memória.
+3. O service confere o conteúdo de cada arquivo (imagens e vídeo não se misturam), sobe os buffers para o LinkedIn (as imagens, 4 por vez) e cria o post.
 
 **Pacote extra:** o `multer` não estava na sua lista de dependências, mas o Express sozinho não lê upload de arquivos.
 
-**O que se perde:** o histórico não mostra miniatura, e "Tentar de novo" num post com mídia pede o arquivo de novo. Se isso incomodar, a v2 guarda o arquivo num storage (Supabase Storage ou Cloudflare R2).
+**O que se perde:** o histórico não mostra miniatura, e "Tentar de novo" num post com mídia pede os arquivos de novo, na mesma quantidade. Se isso incomodar, a v2 guarda o arquivo num storage (Supabase Storage ou Cloudflare R2).
 
 ## Backend (API em Express)
 
@@ -231,7 +232,7 @@ O Prisma fica fora de `src/`, em `prisma/schema.prisma`, `prisma/migrations/` e 
 | `GET /linkedin/status` | Sim | Conectado ou não, e `expiresAt` |
 | `GET /linkedin/auth-url` | Sim | Monta a URL de autorização com o `state` |
 | `GET /linkedin/callback` | Não (valida o `state`) | Troca o code pelo token, salva, redireciona ao front |
-| `POST /posts` | Sim | Cria e publica (multipart: texto, link, arquivo) |
+| `POST /posts` | Sim | Cria e publica (multipart: texto, link, até 20 arquivos) |
 | `GET /posts` | Sim | Histórico, mais recentes primeiro |
 | `POST /posts/:id/retry` | Sim | Tenta publicar de novo um post `FAILED` |
 
@@ -275,6 +276,7 @@ O LinkedIn aposenta cada versão depois de um tempo (a 202601, por exemplo, sai 
 | --- | --- | --- |
 | Só texto | 1 chamada | `commentary` |
 | Imagem | `POST /rest/images?action=initializeUpload` com `owner` = seu URN → recebe `uploadUrl` + `urn:li:image:…` → `PUT` do arquivo na `uploadUrl` → cria o post | `content.media.id` = URN da imagem |
+| Várias imagens (2 a 20) | O mesmo upload da imagem, uma vez para cada arquivo | `content.multiImage.images[].id` = URNs das imagens, na ordem do post |
 | Vídeo | Mesma ideia pela Videos API, mas o upload vem dividido em partes e termina com um `finalizeUpload` | `content.media.id` = URN do vídeo |
 | Link com card | A API não lê a página sozinha: você envia título, descrição e uma miniatura já enviada como imagem | `content.article` |
 

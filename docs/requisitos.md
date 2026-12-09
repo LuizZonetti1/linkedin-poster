@@ -14,7 +14,7 @@ O LinkPost v1 permite ao seu único usuário:
 
 - entrar no sistema com e-mail e senha;
 - conectar a própria conta do LinkedIn;
-- escrever um post com até um anexo (imagem, vídeo ou link) e publicá-lo no perfil pessoal;
+- escrever um post com imagens (até 20), um vídeo ou um link e publicá-lo no perfil pessoal;
 - acompanhar o histórico de publicações e reenviar as que falharam.
 
 Ficam fora da v1: melhoria de texto com IA, agendamento, rascunhos, edição ou exclusão de posts publicados, métricas de engajamento, múltiplos usuários e pagamento. Esses itens estão na seção 9 como requisitos futuros.
@@ -66,7 +66,7 @@ O LinkPost é um sistema novo e independente, formado por uma aplicação web (R
 
 - Autenticação e gestão da própria senha.
 - Conexão e reconexão da conta do LinkedIn.
-- Composição e publicação de posts com texto e um anexo opcional.
+- Composição e publicação de posts com texto e anexo opcional (até 20 imagens, um vídeo ou um link).
 - Histórico de publicações com reenvio das que falharam.
 
 ### 2.3 Atores
@@ -103,7 +103,7 @@ São 18 requisitos funcionais: 10 Must, 7 Should e 1 Could. Cada um diz o que o 
 | RF05 | LinkedIn | O sistema deve permitir conectar a conta do LinkedIn por meio da autorização OAuth 2.0 do LinkedIn. | Must |
 | RF06 | LinkedIn | O sistema deve avisar quando a conexão estiver perto de expirar ou expirada e oferecer a reconexão. | Should |
 | RF07 | Publicação | O sistema deve permitir escrever o texto de um post. | Must |
-| RF08 | Publicação | O sistema deve permitir anexar uma imagem ao post. | Must |
+| RF08 | Publicação | O sistema deve permitir anexar uma ou mais imagens ao post (até 20). | Must |
 | RF09 | Publicação | O sistema deve permitir anexar um vídeo ao post. | Must |
 | RF10 | Publicação | O sistema deve permitir anexar um link ao post. | Should |
 | RF11 | Publicação | O sistema deve permitir escolher a visibilidade do post: Público ou Só conexões. | Should |
@@ -123,12 +123,12 @@ Regras de negócio são as políticas que valem independentemente da tela ou da 
 | --- | --- |
 | RN01 | O sistema tem um único usuário, criado pelo script de seed. Não existe autocadastro. |
 | RN02 | O texto do post é obrigatório e deve ter de 1 a 3.000 caracteres, o limite do LinkedIn. |
-| RN03 | Um post tem no máximo um anexo: uma imagem, um vídeo ou um link. |
-| RN04 | Imagens aceitas: JPG, PNG e GIF. Vídeo aceito: MP4. Tamanho máximo do arquivo: 50 MB. |
+| RN03 | Um post tem um tipo de anexo só: até 20 imagens (o limite do LinkedIn), um vídeo ou um link. Imagens e vídeo não se misturam. |
+| RN04 | Imagens aceitas: JPG, PNG e GIF. Vídeo aceito: MP4. Tamanho máximo: 50 MB por arquivo e 100 MB somando os arquivos do post. |
 | RN05 | A visibilidade padrão de um post novo é Público. |
 | RN06 | Só é possível publicar com a conta do LinkedIn conectada e com a conexão dentro da validade. |
 | RN07 | Um post com status Publicando não pode ser enviado de novo até terminar, para evitar duplicidade no LinkedIn. |
-| RN08 | Só posts com status Falhou podem ser reenviados. Se o post tinha imagem ou vídeo, o arquivo deve ser anexado de novo, porque o sistema não guarda mídia. |
+| RN08 | Só posts com status Falhou podem ser reenviados. Se o post tinha imagens ou vídeo, os arquivos devem ser anexados de novo, do mesmo tipo e na mesma quantidade, porque o sistema não guarda mídia. |
 | RN09 | A sessão no sistema expira 7 dias após o login. |
 | RN10 | A conexão com o LinkedIn vale 60 dias. O aviso de expiração aparece nos últimos 7 dias. |
 | RN11 | Posts publicados não são editados nem excluídos pelo sistema; isso é feito no próprio LinkedIn. |
@@ -262,7 +262,7 @@ Os três casos destacados dependem do LinkedIn; os demais acontecem só entre o 
 
 1. O usuário abre a tela Editor.
 2. O usuário escreve o texto; o sistema mostra a contagem de caracteres (RF12).
-3. O usuário anexa uma imagem ou um vídeo (opcional).
+3. O usuário anexa até 20 imagens ou um vídeo (opcional).
 4. O usuário escolhe a visibilidade; o padrão é Público (RN05).
 5. O sistema exibe a pré-visualização do post (RF13).
 6. O usuário aciona Publicar.
@@ -279,7 +279,7 @@ Os três casos destacados dependem do LinkedIn; os demais acontecem só entre o 
 **Fluxos de exceção**
 
 - **E1 — Texto vazio ou acima de 3.000 caracteres (RN02):** o botão Publicar fica desabilitado e o contador indica o problema.
-- **E2 — Arquivo de tipo ou tamanho não aceito (RN04):** o sistema recusa o anexo e diz o motivo.
+- **E2 — Arquivo de tipo ou tamanho não aceito, mais de 20 imagens ou imagens com vídeo (RN03, RN04):** o sistema recusa o anexo e diz o motivo.
 - **E3 — Conexão com o LinkedIn ausente ou expirada (RN06):** o sistema impede a publicação e oferece o UC03; o texto digitado é mantido na tela.
 - **E4 — LinkedIn recusa ou não responde (passos 8 e 9):** o sistema registra o post como Falhou com o motivo (RN14), exibe o erro e oferece o UC06.
 
@@ -321,7 +321,7 @@ Os três casos destacados dependem do LinkedIn; os demais acontecem só entre o 
 
 **Fluxos alternativos**
 
-- **A1 — Post tinha imagem ou vídeo (RN08):** antes do passo 2, o sistema pede o arquivo de novo.
+- **A1 — Post tinha imagens ou vídeo (RN08):** antes do passo 2, o sistema pede os arquivos de novo, na mesma quantidade.
 
 **Fluxos de exceção**
 
@@ -386,7 +386,7 @@ O LinkPost guarda o mínimo de dados pessoais, todos do próprio usuário, para 
 | Hash da senha | Autenticar | Credencial (nunca a senha em texto) | Enquanto a conta existir |
 | Identificador do perfil no LinkedIn (`sub`) | Definir o autor dos posts | Não | Enquanto a conexão existir |
 | Token de acesso do LinkedIn | Publicar em nome do usuário | Credencial | Até expirar ou ser substituído |
-| Texto, link, tipo de anexo e status dos posts | Histórico | Não | Enquanto a conta existir |
+| Texto, link, tipo e quantidade de anexos e status dos posts | Histórico | Não | Enquanto a conta existir |
 
 O sistema **não** armazena imagens e vídeos (eles vão direto ao LinkedIn), nome, foto ou qualquer outro dado do perfil do LinkedIn.
 
@@ -445,7 +445,7 @@ A matriz liga cada requisito funcional ao caso de uso que o realiza, às regras 
 
 | Termo | Definição |
 | --- | --- |
-| Anexo | Imagem, vídeo ou link incluído em um post. No máximo um por post (RN03). |
+| Anexo | Imagens, vídeo ou link incluídos em um post: até 20 imagens, um vídeo ou um link, sem misturar (RN03). |
 | Conexão com o LinkedIn | Autorização dada pelo usuário para o LinkPost publicar em seu nome; válida por 60 dias. |
 | Hash | Resultado de uma função de mão única aplicada à senha; permite conferir a senha sem guardá-la. |
 | JWT | JSON Web Token: credencial assinada que prova à API quem está logado. |
