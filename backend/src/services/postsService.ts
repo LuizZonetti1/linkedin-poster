@@ -7,7 +7,7 @@ import { describeError, logger } from '../lib/logger';
 import { timing } from '../lib/timing';
 import { type CreatePostInput, composePostText } from '../schemes/postSchemes';
 import { AppError } from '../types/AppError';
-import type { LinkedInPostBody } from '../types/linkedin';
+import type { LinkedInPostBody, LinkedInPostContent } from '../types/linkedin';
 import { linkedinService } from './linkedinService';
 
 /** Arquivo recebido pelo multer, em memória. */
@@ -26,10 +26,14 @@ export const STALE_PUBLISHING_MS = 10 * 60 * 1000;
 export const MEDIA_NOT_READY_RETRY_DELAYS_MS = [2_000, 4_000];
 const MEDIA_NOT_READY_STATUSES = [400, 409, 422];
 
+/** Quantas imagens vão ao LinkedIn ao mesmo tempo num post com várias. */
+export const IMAGE_UPLOAD_CONCURRENCY = 4;
+
 const postSelect = {
   id: true,
   text: true,
   mediaType: true,
+  mediaCount: true,
   linkUrl: true,
   visibility: true,
   status: true,
@@ -48,7 +52,11 @@ const MIME_FORMAT: Record<string, FileFormat> = {
   'video/mp4': 'mp4',
 };
 
-const MEDIA_LABEL: Record<MediaType, string> = { IMAGE: 'uma imagem', VIDEO: 'um vídeo' };
+/** "uma imagem", "3 imagens" ou "um vídeo", para as mensagens de reenvio. */
+function mediaLabel(mediaType: MediaType, count: number) {
+  if (mediaType === 'VIDEO') return 'um vídeo';
+  return count > 1 ? `${count} imagens` : 'uma imagem';
+}
 
 const STAGE: Record<string, string> = {
   'images.initializeUpload': 'ao enviar a imagem',
@@ -92,6 +100,19 @@ function mediaTypeOf(file: MediaFile): MediaType {
   return format === 'mp4' ? 'VIDEO' : 'IMAGE';
 }
 
+/**
+ * RN03 e RN04: confere cada arquivo e devolve o tipo de mídia do post, ou null sem
+ * arquivo. O limite de 20 arquivos já foi aplicado no upload.
+ */
+function mediaTypeOfFiles(files: MediaFile[]): MediaType | null {
+  const types = files.map(mediaTypeOf);
+  if (types.length > 1 && types.includes('VIDEO')) {
+    const message = 'Um vídeo vai sozinho no post. Escolha um vídeo ou até 20 imagens.';
+    throw new AppError('VALIDATION_ERROR', message, 400, { file: message });
+  }
+  return types[0] ?? null;
+}
+
 /** RN14: motivo da falha em português, dizendo o que fazer (RNF11). */
 function failureReason(error: unknown) {
   if (!(error instanceof LinkedInApiError)) {
@@ -115,15 +136,42 @@ function failureReason(error: unknown) {
   return `O LinkedIn recusou o post ${stage} (erro ${error.status}: ${error.message}).`;
 }
 
-async function uploadMedia(credential: Credential, mediaType: MediaType, file: MediaFile) {
+async function uploadImage(credential: Credential, file: MediaFile) {
   const { accessToken, authorUrn } = credential;
+  const { uploadUrl, image } = await linkedinClient.initializeImageUpload(accessToken, authorUrn);
+  await linkedinClient.uploadImage(accessToken, uploadUrl, file.buffer);
+  return image;
+}
 
-  if (mediaType === 'IMAGE') {
-    const { uploadUrl, image } = await linkedinClient.initializeImageUpload(accessToken, authorUrn);
-    await linkedinClient.uploadImage(accessToken, uploadUrl, file.buffer);
-    return image;
+/**
+ * Envia as imagens algumas por vez e devolve os URNs na ordem dos arquivos, que é
+ * a ordem em que aparecem no post. Se uma falha, as seguintes não começam.
+ */
+async function uploadImages(credential: Credential, files: MediaFile[]) {
+  const urns: string[] = new Array(files.length);
+  let next = 0;
+  let failed = false;
+
+  async function worker() {
+    while (!failed && next < files.length) {
+      const index = next;
+      next += 1;
+      try {
+        urns[index] = await uploadImage(credential, files[index]);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
   }
 
+  const workers = Math.min(IMAGE_UPLOAD_CONCURRENCY, files.length);
+  await Promise.all(Array.from({ length: workers }, worker));
+  return urns;
+}
+
+async function uploadVideo(credential: Credential, file: MediaFile) {
+  const { accessToken, authorUrn } = credential;
   const { video, uploadToken, uploadInstructions } = await linkedinClient.initializeVideoUpload(
     accessToken,
     authorUrn,
@@ -137,6 +185,19 @@ async function uploadMedia(credential: Credential, mediaType: MediaType, file: M
   }
   await linkedinClient.finalizeVideoUpload(accessToken, { video, uploadToken, uploadedPartIds });
   return video;
+}
+
+/** Envia a mídia ao LinkedIn e monta o `content` do post. */
+async function uploadContent(
+  credential: Credential,
+  mediaType: MediaType,
+  files: MediaFile[],
+): Promise<LinkedInPostContent> {
+  if (mediaType === 'VIDEO') return { media: { id: await uploadVideo(credential, files[0]) } };
+
+  const images = await uploadImages(credential, files);
+  if (images.length === 1) return { media: { id: images[0] } };
+  return { multiImage: { images: images.map((id) => ({ id })) } };
 }
 
 async function createPostWithRetry(accessToken: string, body: LinkedInPostBody) {
@@ -162,12 +223,14 @@ async function createPostWithRetry(accessToken: string, body: LinkedInPostBody) 
  * UC04 passos 8-10 (e UC06 passo 3). O post já está em PUBLISHING. Termina em
  * PUBLISHED com o URN, ou em FAILED com o motivo (RN13, RN14, RNF13).
  */
-async function publish(userId: string, post: PostRow, credential: Credential, file?: MediaFile) {
+async function publish(userId: string, post: PostRow, credential: Credential, files: MediaFile[]) {
   let urn: string;
 
   try {
-    const mediaUrn =
-      file && post.mediaType ? await uploadMedia(credential, post.mediaType, file) : undefined;
+    const content =
+      files.length > 0 && post.mediaType
+        ? await uploadContent(credential, post.mediaType, files)
+        : undefined;
 
     urn = await createPostWithRetry(credential.accessToken, {
       author: credential.authorUrn,
@@ -178,7 +241,7 @@ async function publish(userId: string, post: PostRow, credential: Credential, fi
         targetEntities: [],
         thirdPartyDistributionChannels: [],
       },
-      ...(mediaUrn && { content: { media: { id: mediaUrn } } }),
+      ...(content && { content }),
       lifecycleState: 'PUBLISHED',
       isReshareDisabledByAuthor: false,
     });
@@ -229,13 +292,13 @@ export const postsService = {
   },
 
   /** UC04: cria o post em PUBLISHING e publica no LinkedIn. */
-  async create(userId: string, input: CreatePostInput, file?: MediaFile) {
-    // RN03: no máximo um anexo
-    if (file && input.linkUrl) {
-      const message = 'Um post tem no máximo um anexo: escolha um arquivo ou um link.';
+  async create(userId: string, input: CreatePostInput, files: MediaFile[] = []) {
+    // RN03: arquivos ou link, não os dois
+    if (files.length > 0 && input.linkUrl) {
+      const message = 'Um post tem arquivos ou um link, não os dois. Escolha um deles.';
       throw new AppError('VALIDATION_ERROR', message, 400, { linkUrl: message });
     }
-    const mediaType = file ? mediaTypeOf(file) : null;
+    const mediaType = mediaTypeOfFiles(files);
 
     // RN06 / E3: sem conexão válida, nada é criado e o texto continua na tela
     const credential = await linkedinService.getActiveCredential(userId);
@@ -250,6 +313,7 @@ export const postsService = {
           text: input.text,
           linkUrl: input.linkUrl ?? null,
           mediaType,
+          mediaCount: files.length,
           visibility: input.visibility,
           status: 'PUBLISHING',
         },
@@ -261,7 +325,7 @@ export const postsService = {
       throw error;
     }
 
-    return publish(userId, post, credential, file);
+    return publish(userId, post, credential, files);
   },
 
   /** UC05: histórico do mais recente ao mais antigo, só do próprio usuário. */
@@ -277,7 +341,7 @@ export const postsService = {
   },
 
   /** UC06: reenvia um post FAILED (RN08), voltando-o para PUBLISHING (RN13). */
-  async retry(userId: string, postId: string, file?: MediaFile) {
+  async retry(userId: string, postId: string, files: MediaFile[] = []) {
     await this.releaseStalePublishing(userId);
 
     const post = await prisma.post.findFirst({
@@ -295,19 +359,26 @@ export const postsService = {
       );
     }
 
-    // RN08: a mídia não é guardada; o arquivo tem que vir de novo
-    if (post.mediaType && !file) {
-      const message = `Este post tinha ${MEDIA_LABEL[post.mediaType]}. Anexe o arquivo de novo para reenviar.`;
-      throw new AppError('MEDIA_REQUIRED', message, 400, { file: message });
-    }
-    if (file) {
-      const fileType = mediaTypeOf(file);
-      if (fileType !== post.mediaType) {
-        const message = post.mediaType
-          ? `Este post tinha ${MEDIA_LABEL[post.mediaType]}. Anexe um arquivo do mesmo tipo.`
-          : 'Este post não tinha arquivo anexado.';
+    // RN08: a mídia não é guardada; os mesmos arquivos têm que vir de novo
+    if (post.mediaType) {
+      const label = mediaLabel(post.mediaType, post.mediaCount);
+      const several = post.mediaCount > 1;
+
+      if (files.length === 0) {
+        const message = `Este post tinha ${label}. Anexe ${several ? 'os arquivos' : 'o arquivo'} de novo para reenviar.`;
+        throw new AppError('MEDIA_REQUIRED', message, 400, { file: message });
+      }
+      if (mediaTypeOfFiles(files) !== post.mediaType) {
+        const message = `Este post tinha ${label}. Anexe ${several ? 'arquivos' : 'um arquivo'} do mesmo tipo.`;
         throw new AppError('MEDIA_TYPE_MISMATCH', message, 400, { file: message });
       }
+      if (files.length !== post.mediaCount) {
+        const message = `Este post tinha ${label}. Anexe ${several ? `as ${post.mediaCount}` : 'só ela'} de novo para reenviar.`;
+        throw new AppError('MEDIA_COUNT_MISMATCH', message, 400, { file: message });
+      }
+    } else if (files.length > 0) {
+      const message = 'Este post não tinha arquivo anexado.';
+      throw new AppError('MEDIA_TYPE_MISMATCH', message, 400, { file: message });
     }
 
     const credential = await linkedinService.getActiveCredential(userId);
@@ -325,6 +396,6 @@ export const postsService = {
     }
     if (count === 0) throw postInProgress();
 
-    return publish(userId, { ...post, status: 'PUBLISHING', error: null }, credential, file);
+    return publish(userId, { ...post, status: 'PUBLISHING', error: null }, credential, files);
   },
 };

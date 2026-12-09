@@ -2,17 +2,19 @@ import type { NextFunction, Request, Response } from 'express';
 import multer from 'multer';
 import { AppError } from '../types/AppError';
 
-// RN04: JPG, PNG, GIF e MP4, até 50 MB
+// RN04: JPG, PNG, GIF e MP4, até 50 MB cada arquivo
 export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024;
 export const ACCEPTED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'video/mp4'] as const;
+// RN03: até 20 imagens, o limite do LinkedIn para um post
+export const MAX_FILES_PER_POST = 20;
 
-const UNSUPPORTED_MESSAGE =
-  'Formato não aceito. Envie uma imagem JPG, PNG ou GIF, ou um vídeo MP4.';
+const UNSUPPORTED_MESSAGE = 'Formato não aceito. Envie imagens JPG, PNG ou GIF, ou um vídeo MP4.';
+const TOO_MANY_MESSAGE = `Envie no máximo ${MAX_FILES_PER_POST} imagens por post.`;
 
 // Mídia não é guardada: fica em memória, vai ao LinkedIn e é descartada.
-const multerSingleFile = multer({
+const multerMediaFiles = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_FILE_SIZE_BYTES, files: 1, fields: 10 },
+  limits: { fileSize: MAX_FILE_SIZE_BYTES, files: MAX_FILES_PER_POST, fields: 10 },
   fileFilter(_req, file, callback) {
     if ((ACCEPTED_MIME_TYPES as readonly string[]).includes(file.mimetype)) {
       callback(null, true);
@@ -24,30 +26,34 @@ const multerSingleFile = multer({
       }),
     );
   },
-}).single('file');
+}).array('file', MAX_FILES_PER_POST);
 
-/** Lê um único arquivo no campo `file` e traduz os erros do multer para AppError. */
-export function uploadSingleFile(req: Request, res: Response, next: NextFunction) {
-  multerSingleFile(req, res, (error: unknown) => {
-    if (!error) {
-      next();
-      return;
-    }
+function translateMulterError(error: multer.MulterError) {
+  if (error.code === 'LIMIT_FILE_SIZE') {
+    const message = 'Cada arquivo pode ter até 50 MB. Escolha um arquivo menor.';
+    return new AppError('FILE_TOO_LARGE', message, 413, { file: message });
+  }
+  if (error.code === 'LIMIT_UNEXPECTED_FILE' || error.code === 'LIMIT_FILE_COUNT') {
+    // RN03: até 20 imagens, sempre no campo `file`
+    return new AppError('VALIDATION_ERROR', TOO_MANY_MESSAGE, 400, { file: TOO_MANY_MESSAGE });
+  }
+  return new AppError('VALIDATION_ERROR', 'Não foi possível ler os dados enviados.', 400);
+}
+
+/**
+ * Lê os arquivos do campo `file` (repetido, um por arquivo) e traduz os erros do
+ * multer para AppError.
+ */
+export function uploadMediaFiles(req: Request, res: Response, next: NextFunction) {
+  multerMediaFiles(req, res, (error: unknown) => {
     if (error instanceof multer.MulterError) {
-      if (error.code === 'LIMIT_FILE_SIZE') {
-        const message = 'O arquivo passa de 50 MB. Escolha um arquivo menor.';
-        next(new AppError('FILE_TOO_LARGE', message, 413, { file: message }));
-        return;
-      }
-      if (error.code === 'LIMIT_UNEXPECTED_FILE' || error.code === 'LIMIT_FILE_COUNT') {
-        // RN03: no máximo um anexo
-        const message = 'Envie no máximo um arquivo por post.';
-        next(new AppError('VALIDATION_ERROR', message, 400, { file: message }));
-        return;
-      }
-      next(new AppError('VALIDATION_ERROR', 'Não foi possível ler os dados enviados.', 400));
+      next(translateMulterError(error));
       return;
     }
-    next(error);
+    if (error) {
+      next(error);
+      return;
+    }
+    next();
   });
 }

@@ -35,6 +35,14 @@ export type LinkedInVideoUploadResponse = {
 
 export type LinkedInVisibility = 'PUBLIC' | 'CONNECTIONS';
 
+/**
+ * Uma imagem ou um vídeo vão em `media`; de 2 a 20 imagens, em `multiImage`,
+ * na ordem em que aparecem no post.
+ */
+export type LinkedInPostContent =
+  | { media: { id: string } }
+  | { multiImage: { images: { id: string }[] } };
+
 /** Corpo de POST /rest/posts para um membro (perfil pessoal). */
 export type LinkedInPostBody = {
   author: string;
@@ -45,7 +53,7 @@ export type LinkedInPostBody = {
     targetEntities: [];
     thirdPartyDistributionChannels: [];
   };
-  content?: { media: { id: string } };
+  content?: LinkedInPostContent;
   lifecycleState: 'PUBLISHED';
   isReshareDisabledByAuthor: boolean;
 };

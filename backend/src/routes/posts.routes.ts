@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { postsController } from '../controllers/postsController';
 import { ensureAuthenticated } from '../middleware/ensureAuthenticated';
-import { uploadSingleFile } from '../middleware/upload';
+import { uploadMediaFiles } from '../middleware/upload';
 import { validate } from '../middleware/validate';
 import { createPostSchema, postIdParamsSchema } from '../schemes/postSchemes';
 
@@ -12,7 +12,7 @@ postsRoutes.use(ensureAuthenticated);
 
 postsRoutes.post(
   '/',
-  uploadSingleFile,
+  uploadMediaFiles,
   validate({ body: createPostSchema }),
   postsController.create,
 );
@@ -20,6 +20,6 @@ postsRoutes.get('/', postsController.list);
 postsRoutes.post(
   '/:id/retry',
   validate({ params: postIdParamsSchema }),
-  uploadSingleFile,
+  uploadMediaFiles,
   postsController.retry,
 );

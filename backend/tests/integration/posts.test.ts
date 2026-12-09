@@ -2,7 +2,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../src/app';
 import { timing } from '../../src/lib/timing';
-import { MAX_FILE_SIZE_BYTES } from '../../src/middleware/upload';
+import { MAX_FILE_SIZE_BYTES, MAX_FILES_PER_POST } from '../../src/middleware/upload';
 import {
   authHeader,
   connectLinkedIn,
@@ -17,9 +17,10 @@ import {
   FAKE_POST_URN,
   FAKE_VIDEO_URN,
   type FakeLinkedIn,
+  fakeImageUrn,
   VIDEO_PART_SIZE,
 } from '../helpers/fakeLinkedIn';
-import { jpegFile, mp4File, pngFile } from '../helpers/files';
+import { gifFile, jpegFile, mp4File, pngFile } from '../helpers/files';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
@@ -41,6 +42,13 @@ function sentPost() {
   return linkedin.callsTo('posts.create')[0]?.body as Record<string, unknown> | undefined;
 }
 
+/** Bytes enviados ao LinkedIn para a imagem que recebeu o URN de número `sequence`. */
+function uploadedBytes(sequence: number) {
+  return linkedin
+    .callsTo('images.upload')
+    .find((call) => call.url.pathname === `/dms-uploads/image-${sequence}`)?.body;
+}
+
 describe('POST /posts (UC04)', () => {
   it('exige token, sem ler o arquivo (RNF03)', async () => {
     const response = await request(app).post('/posts').field('text', 'Olá');
@@ -60,6 +68,7 @@ describe('POST /posts (UC04)', () => {
         status: 'PUBLISHED',
         visibility: 'PUBLIC',
         mediaType: null,
+        mediaCount: 0,
         linkedinPostUrn: FAKE_POST_URN,
         postUrl: `https://www.linkedin.com/feed/update/${FAKE_POST_URN}/`,
         error: null,
@@ -131,12 +140,64 @@ describe('POST /posts (UC04)', () => {
         .attach('file', jpegFile(5000), { filename: 'foto.jpg', contentType: 'image/jpeg' });
 
       expect(response.status).toBe(201);
-      expect(response.body.post).toMatchObject({ status: 'PUBLISHED', mediaType: 'IMAGE' });
+      expect(response.body.post).toMatchObject({
+        status: 'PUBLISHED',
+        mediaType: 'IMAGE',
+        mediaCount: 1,
+      });
       expect(linkedin.callsTo('images.initializeUpload')[0]?.body).toEqual({
         initializeUploadRequest: { owner: 'urn:li:person:abc123' },
       });
       expect(linkedin.callsTo('images.upload')[0]?.body).toEqual({ bytes: 5000 });
       expect(sentPost()?.content).toEqual({ media: { id: FAKE_IMAGE_URN } });
+    });
+
+    it('publica várias imagens num post só, na ordem escolhida (RF08, RN03)', async () => {
+      const { auth } = await createConnectedUser();
+
+      const response = await publish(auth)
+        .field('text', 'Álbum')
+        .attach('file', jpegFile(1000), { filename: 'a.jpg', contentType: 'image/jpeg' })
+        .attach('file', pngFile(2000), { filename: 'b.png', contentType: 'image/png' })
+        .attach('file', gifFile(3000), { filename: 'c.gif', contentType: 'image/gif' });
+
+      expect(response.status).toBe(201);
+      expect(response.body.post).toMatchObject({
+        status: 'PUBLISHED',
+        mediaType: 'IMAGE',
+        mediaCount: 3,
+      });
+      expect(linkedin.callsTo('images.upload')).toHaveLength(3);
+      expect([1, 2, 3].map(uploadedBytes)).toEqual([
+        { bytes: 1000 },
+        { bytes: 2000 },
+        { bytes: 3000 },
+      ]);
+      expect(sentPost()?.content).toEqual({
+        multiImage: {
+          images: [{ id: fakeImageUrn(1) }, { id: fakeImageUrn(2) }, { id: fakeImageUrn(3) }],
+        },
+      });
+    });
+
+    it(`aceita até ${MAX_FILES_PER_POST} imagens (RN03)`, async () => {
+      const { auth } = await createConnectedUser();
+      let form = publish(auth).field('text', 'Muitas fotos');
+      for (let index = 0; index < MAX_FILES_PER_POST; index += 1) {
+        form = form.attach('file', jpegFile(), {
+          filename: `foto-${index}.jpg`,
+          contentType: 'image/jpeg',
+        });
+      }
+
+      const response = await form;
+
+      expect(response.status).toBe(201);
+      expect(response.body.post).toMatchObject({ status: 'PUBLISHED', mediaCount: 20 });
+      const content = sentPost()?.content as { multiImage: { images: { id: string }[] } };
+      expect(content.multiImage.images.map((image) => image.id)).toEqual(
+        Array.from({ length: MAX_FILES_PER_POST }, (_, index) => fakeImageUrn(index + 1)),
+      );
     });
 
     it('publica com vídeo em partes e finaliza com os ETags em ordem (RF09)', async () => {
@@ -148,7 +209,11 @@ describe('POST /posts (UC04)', () => {
         .attach('file', mp4File(size), { filename: 'video.mp4', contentType: 'video/mp4' });
 
       expect(response.status).toBe(201);
-      expect(response.body.post).toMatchObject({ status: 'PUBLISHED', mediaType: 'VIDEO' });
+      expect(response.body.post).toMatchObject({
+        status: 'PUBLISHED',
+        mediaType: 'VIDEO',
+        mediaCount: 1,
+      });
       expect(linkedin.callsTo('videos.initializeUpload')[0]?.body).toMatchObject({
         initializeUploadRequest: { owner: 'urn:li:person:abc123', fileSizeBytes: size },
       });
@@ -238,15 +303,52 @@ describe('POST /posts (UC04)', () => {
       expect(linkedin.calls).toHaveLength(0);
     });
 
-    it('recusa dois arquivos (RN03)', async () => {
+    it('recusa imagens e link no mesmo post (RN03)', async () => {
       const { auth } = await createConnectedUser();
 
       const response = await publish(auth)
-        .field('text', 'Dois arquivos')
+        .field('text', 'Fotos e link')
+        .field('linkUrl', 'https://exemplo.com')
         .attach('file', jpegFile(), { filename: 'a.jpg', contentType: 'image/jpeg' })
         .attach('file', pngFile(), { filename: 'b.png', contentType: 'image/png' });
 
       expect(response.status).toBe(400);
+      expect(db.post.rows).toHaveLength(0);
+    });
+
+    it.each([
+      ['vídeo e imagem', [mp4File(), 'v.mp4', 'video/mp4'], [jpegFile(), 'a.jpg', 'image/jpeg']],
+      ['dois vídeos', [mp4File(), 'v1.mp4', 'video/mp4'], [mp4File(), 'v2.mp4', 'video/mp4']],
+    ] as const)('recusa %s no mesmo post (RN03)', async (_label, first, second) => {
+      const { auth } = await createConnectedUser();
+
+      const response = await publish(auth)
+        .field('text', 'Misturado')
+        .attach('file', first[0], { filename: first[1], contentType: first[2] })
+        .attach('file', second[0], { filename: second[1], contentType: second[2] });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error.fields.file).toBe(
+        'Um vídeo vai sozinho no post. Escolha um vídeo ou até 20 imagens.',
+      );
+      expect(db.post.rows).toHaveLength(0);
+      expect(linkedin.calls).toHaveLength(0);
+    });
+
+    it(`recusa mais de ${MAX_FILES_PER_POST} arquivos (RN03)`, async () => {
+      const { auth } = await createConnectedUser();
+      let form = publish(auth).field('text', 'Fotos demais');
+      for (let index = 0; index <= MAX_FILES_PER_POST; index += 1) {
+        form = form.attach('file', jpegFile(), {
+          filename: `foto-${index}.jpg`,
+          contentType: 'image/jpeg',
+        });
+      }
+
+      const response = await form;
+
+      expect(response.status).toBe(400);
+      expect(response.body.error.fields.file).toBe('Envie no máximo 20 imagens por post.');
       expect(db.post.rows).toHaveLength(0);
     });
 
@@ -426,6 +528,26 @@ describe('POST /posts (UC04)', () => {
       expect(linkedin.callsTo('posts.create')).toHaveLength(0);
     });
 
+    it('para de enviar imagens quando uma falha e não cria o post', async () => {
+      const { auth } = await createConnectedUser();
+      linkedin.fail('images.upload', 500);
+      let form = publish(auth).field('text', 'Álbum');
+      for (let index = 0; index < 10; index += 1) {
+        form = form.attach('file', jpegFile(), {
+          filename: `foto-${index}.jpg`,
+          contentType: 'image/jpeg',
+        });
+      }
+
+      const response = await form;
+
+      expect(response.body.post).toMatchObject({ status: 'FAILED', mediaCount: 10 });
+      expect(response.body.post.error).toMatch(/ao enviar a imagem/);
+      // Só as que já tinham começado, em paralelo, chegam ao LinkedIn
+      expect(linkedin.callsTo('images.initializeUpload').length).toBeLessThan(10);
+      expect(linkedin.callsTo('posts.create')).toHaveLength(0);
+    });
+
     it('tenta de novo enquanto a mídia ainda está processando', async () => {
       const { auth } = await createConnectedUser();
       linkedin.fail('posts.create', 422, { message: 'Media not ready' }, 1);
@@ -480,6 +602,7 @@ describe('GET /posts (UC05)', () => {
       text: 'Recente',
       status: 'FAILED',
       mediaType: 'IMAGE',
+      mediaCount: 3,
       error: 'Motivo da falha',
       createdAt: new Date(Date.now() - DAY_MS),
     });
@@ -494,6 +617,7 @@ describe('GET /posts (UC05)', () => {
     expect(response.body.posts[0]).toMatchObject({
       status: 'FAILED',
       mediaType: 'IMAGE',
+      mediaCount: 3,
       error: 'Motivo da falha',
       postUrl: null,
     });
@@ -603,7 +727,11 @@ describe('POST /posts/:id/retry (UC06)', () => {
 
   it('pede o arquivo de novo para post que tinha imagem (RN08, UC06 A1)', async () => {
     const { user, auth } = await createConnectedUser();
-    const failed = await createPost(user.id, { status: 'FAILED', mediaType: 'IMAGE' });
+    const failed = await createPost(user.id, {
+      status: 'FAILED',
+      mediaType: 'IMAGE',
+      mediaCount: 1,
+    });
 
     const response = await retry(auth, failed.id);
 
@@ -615,9 +743,29 @@ describe('POST /posts/:id/retry (UC06)', () => {
     expect(db.post.rows[0]?.status).toBe('FAILED');
   });
 
+  it('pede todas as imagens de novo para post que tinha várias (RN08)', async () => {
+    const { user, auth } = await createConnectedUser();
+    const failed = await createPost(user.id, {
+      status: 'FAILED',
+      mediaType: 'IMAGE',
+      mediaCount: 3,
+    });
+
+    const response = await retry(auth, failed.id);
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.message).toBe(
+      'Este post tinha 3 imagens. Anexe os arquivos de novo para reenviar.',
+    );
+  });
+
   it('reenvia post com imagem quando o arquivo vem de novo', async () => {
     const { user, auth } = await createConnectedUser();
-    const failed = await createPost(user.id, { status: 'FAILED', mediaType: 'IMAGE' });
+    const failed = await createPost(user.id, {
+      status: 'FAILED',
+      mediaType: 'IMAGE',
+      mediaCount: 1,
+    });
 
     const response = await retry(auth, failed.id).attach('file', jpegFile(), {
       filename: 'foto.jpg',
@@ -628,9 +776,52 @@ describe('POST /posts/:id/retry (UC06)', () => {
     expect(sentPost()?.content).toEqual({ media: { id: FAKE_IMAGE_URN } });
   });
 
+  it('reenvia post com várias imagens quando todas vêm de novo', async () => {
+    const { user, auth } = await createConnectedUser();
+    const failed = await createPost(user.id, {
+      status: 'FAILED',
+      mediaType: 'IMAGE',
+      mediaCount: 2,
+    });
+
+    const response = await retry(auth, failed.id)
+      .attach('file', jpegFile(), { filename: 'a.jpg', contentType: 'image/jpeg' })
+      .attach('file', pngFile(), { filename: 'b.png', contentType: 'image/png' });
+
+    expect(response.body.post).toMatchObject({ status: 'PUBLISHED', mediaCount: 2 });
+    expect(sentPost()?.content).toEqual({
+      multiImage: { images: [{ id: fakeImageUrn(1) }, { id: fakeImageUrn(2) }] },
+    });
+  });
+
+  it('recusa reenviar com outra quantidade de imagens (RN08)', async () => {
+    const { user, auth } = await createConnectedUser();
+    const failed = await createPost(user.id, {
+      status: 'FAILED',
+      mediaType: 'IMAGE',
+      mediaCount: 3,
+    });
+
+    const response = await retry(auth, failed.id)
+      .attach('file', jpegFile(), { filename: 'a.jpg', contentType: 'image/jpeg' })
+      .attach('file', pngFile(), { filename: 'b.png', contentType: 'image/png' });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatchObject({
+      code: 'MEDIA_COUNT_MISMATCH',
+      message: 'Este post tinha 3 imagens. Anexe as 3 de novo para reenviar.',
+    });
+    expect(linkedin.calls).toHaveLength(0);
+    expect(db.post.rows[0]?.status).toBe('FAILED');
+  });
+
   it('recusa arquivo de tipo diferente do original', async () => {
     const { user, auth } = await createConnectedUser();
-    const failed = await createPost(user.id, { status: 'FAILED', mediaType: 'IMAGE' });
+    const failed = await createPost(user.id, {
+      status: 'FAILED',
+      mediaType: 'IMAGE',
+      mediaCount: 1,
+    });
 
     const response = await retry(auth, failed.id).attach('file', mp4File(), {
       filename: 'video.mp4',
@@ -639,6 +830,19 @@ describe('POST /posts/:id/retry (UC06)', () => {
 
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe('MEDIA_TYPE_MISMATCH');
+  });
+
+  it('recusa arquivo para post que não tinha mídia', async () => {
+    const { user, auth } = await createConnectedUser();
+    const failed = await createPost(user.id, { status: 'FAILED' });
+
+    const response = await retry(auth, failed.id).attach('file', jpegFile(), {
+      filename: 'foto.jpg',
+      contentType: 'image/jpeg',
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.message).toBe('Este post não tinha arquivo anexado.');
   });
 
   it('exige a conexão com o LinkedIn e mantém o post FAILED (RN06)', async () => {
