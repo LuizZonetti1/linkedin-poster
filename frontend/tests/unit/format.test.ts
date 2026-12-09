@@ -53,10 +53,12 @@ describe('números e tamanhos em pt-BR', () => {
 
 describe('rótulos do histórico (RF16)', () => {
   it('descreve o tipo de anexo', () => {
-    expect(attachmentLabel('IMAGE', null)).toBe('Imagem');
-    expect(attachmentLabel('VIDEO', null)).toBe('Vídeo');
-    expect(attachmentLabel(null, 'https://exemplo.com')).toBe('Link');
-    expect(attachmentLabel(null, null)).toBe('Sem anexo');
+    const none = { mediaType: null, mediaCount: 0, linkUrl: null };
+    expect(attachmentLabel({ ...none, mediaType: 'IMAGE', mediaCount: 1 })).toBe('Imagem');
+    expect(attachmentLabel({ ...none, mediaType: 'IMAGE', mediaCount: 3 })).toBe('3 imagens');
+    expect(attachmentLabel({ ...none, mediaType: 'VIDEO', mediaCount: 1 })).toBe('Vídeo');
+    expect(attachmentLabel({ ...none, linkUrl: 'https://exemplo.com' })).toBe('Link');
+    expect(attachmentLabel(none)).toBe('Sem anexo');
   });
 
   it('descreve a visibilidade (RN05)', () => {

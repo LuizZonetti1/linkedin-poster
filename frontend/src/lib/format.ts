@@ -62,8 +62,15 @@ export function daysUntil(iso: string, now = Date.now()) {
 
 const MEDIA_LABEL: Record<MediaType, string> = { IMAGE: 'Imagem', VIDEO: 'Vídeo' };
 
-/** Tipo de anexo para o histórico (RF16). */
-export function attachmentLabel(mediaType: MediaType | null, linkUrl: string | null) {
+type AttachmentInfo = {
+  mediaType: MediaType | null;
+  mediaCount: number;
+  linkUrl: string | null;
+};
+
+/** Tipo de anexo para o histórico (RF16): Imagem, 3 imagens, Vídeo, Link ou Sem anexo. */
+export function attachmentLabel({ mediaType, mediaCount, linkUrl }: AttachmentInfo) {
+  if (mediaType === 'IMAGE' && mediaCount > 1) return `${mediaCount} imagens`;
   if (mediaType) return MEDIA_LABEL[mediaType];
   if (linkUrl) return 'Link';
   return 'Sem anexo';

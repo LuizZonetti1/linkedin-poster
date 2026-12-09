@@ -34,7 +34,7 @@ export function HistoryItem({
   const failed = post.status === 'FAILED';
   const meta = [
     formatDateTime(post.createdAt),
-    attachmentLabel(post.mediaType, post.linkUrl),
+    attachmentLabel(post),
     VISIBILITY_LABEL[post.visibility],
   ].join(' · ');
 

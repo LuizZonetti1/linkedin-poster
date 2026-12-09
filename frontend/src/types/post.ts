@@ -10,6 +10,8 @@ export type Post = {
   id: string;
   text: string;
   mediaType: MediaType | null;
+  /** Quantos arquivos o post tinha: 0 sem mídia, até 20 imagens ou 1 vídeo (RN03). */
+  mediaCount: number;
   linkUrl: string | null;
   visibility: Visibility;
   status: PostStatus;
