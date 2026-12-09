@@ -1,4 +1,4 @@
-import styled from 'styled-components';
+import styled, { css } from 'styled-components';
 import { visuallyHidden } from '../../styles/global';
 import { pageTitle, surfaceCard } from '../../styles/mixins';
 
@@ -190,6 +190,108 @@ export const FileName = styled.p`
   ${({ theme }) => theme.media.mobile} {
     font-size: ${({ theme }) => theme.fontSizes.sm};
   }
+`;
+
+// Várias imagens: um quadro para cada, e um quadro para somar mais
+export const ImageGrid = styled.ul`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${({ theme }) => theme.space[8]};
+  margin: 0;
+  padding: 0;
+  list-style: none;
+`;
+
+const tileSize = css`
+  width: ${({ theme }) => theme.sizes.imageTile};
+  height: ${({ theme }) => theme.sizes.imageTile};
+  border-radius: ${({ theme }) => theme.radii.md};
+
+  ${({ theme }) => theme.media.mobile} {
+    width: ${({ theme }) => theme.sizes.imageTileMobile};
+    height: ${({ theme }) => theme.sizes.imageTileMobile};
+  }
+`;
+
+export const ImageTile = styled.li`
+  ${tileSize}
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: ${({ theme }) => theme.colors.neutro.placeholder};
+  color: ${({ theme }) => theme.colors.texto.secundario};
+
+  /* Sem overflow: hidden no quadro, para não cortar o foco do botão de remover */
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: inherit;
+  }
+
+  & > svg {
+    width: ${({ theme }) => theme.sizes.icon};
+    height: ${({ theme }) => theme.sizes.icon};
+  }
+`;
+
+export const TileRemove = styled.button`
+  position: absolute;
+  top: ${({ theme }) => theme.space[4]};
+  right: ${({ theme }) => theme.space[4]};
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: ${({ theme }) => theme.sizes.tileRemove};
+  height: ${({ theme }) => theme.sizes.tileRemove};
+  padding: 0;
+  background: ${({ theme }) => theme.colors.fundo.base};
+  border: ${({ theme }) => theme.borderWidths.thin} solid
+    ${({ theme }) => theme.colors.borda.padrao};
+  border-radius: ${({ theme }) => theme.radii.pill};
+  color: ${({ theme }) => theme.colors.texto.principal};
+
+  &:hover:not(:disabled) {
+    border-color: ${({ theme }) => theme.colors.texto.secundario};
+  }
+
+  svg {
+    width: ${({ theme }) => theme.sizes.iconSmall};
+    height: ${({ theme }) => theme.sizes.iconSmall};
+  }
+`;
+
+export const AddTile = styled.button`
+  ${tileSize}
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: transparent;
+  border: ${({ theme }) => theme.borderWidths.thin} dashed
+    ${({ theme }) => theme.colors.borda.padrao};
+  color: ${({ theme }) => theme.colors.texto.secundario};
+  transition:
+    background ${({ theme }) => theme.transitions.fast},
+    color ${({ theme }) => theme.transitions.fast};
+
+  &:hover:not(:disabled) {
+    background: ${({ theme }) => theme.colors.fundo.chip};
+    color: ${({ theme }) => theme.colors.texto.principal};
+  }
+
+  svg {
+    width: ${({ theme }) => theme.sizes.icon};
+    height: ${({ theme }) => theme.sizes.icon};
+  }
+`;
+
+export const AttachmentSummary = styled.p`
+  color: ${({ theme }) => theme.colors.texto.secundario};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-variant-numeric: tabular-nums;
 `;
 
 export const LinkInput = styled.input`

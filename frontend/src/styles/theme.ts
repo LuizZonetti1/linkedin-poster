@@ -137,6 +137,10 @@ export const theme = {
     thumbHeight: '40px',
     thumbWidthMobile: '44px',
     thumbHeightMobile: '32px',
+    /** Quadro de cada imagem anexada no Editor, quando o post tem imagens. */
+    imageTile: '72px',
+    imageTileMobile: '60px',
+    tileRemove: '28px',
     previewMedia: '170px',
     previewMediaMax: '320px',
     /** Altura das imagens no mosaico da prévia: linha inteira, metade e um terço. */

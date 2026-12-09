@@ -1,4 +1,4 @@
-import { ChevronDown, Image, Link2, Video, X } from 'lucide-react';
+import { ChevronDown, Image, Link2, Plus, Video, X } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTheme } from 'styled-components';
@@ -7,11 +7,11 @@ import { Button } from '../../components/Button';
 import { PostPreview, type PreviewAttachment } from '../../components/PostPreview';
 import { useLinkedInStatus } from '../../hooks/useLinkedInStatus';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
-import { useObjectUrl } from '../../hooks/useObjectUrl';
+import { useObjectUrls } from '../../hooks/useObjectUrls';
 import { toApiError } from '../../lib/apiError';
 import { formatFileSize, formatNumber, VISIBILITY_LABEL } from '../../lib/format';
 import { canPublishWith, connectionSummary } from '../../lib/linkedinStatus';
-import { acceptAttribute, validateMediaFile } from '../../lib/media';
+import { acceptAttribute, MAX_IMAGES_PER_POST, validateMediaFiles } from '../../lib/media';
 import { composePostText, INVALID_LINK_MESSAGE, isHttpUrl, MAX_POST_LENGTH } from '../../lib/post';
 import { paths } from '../../routes/paths';
 import { postsService } from '../../services/postsService';
@@ -19,8 +19,8 @@ import type { ApiError } from '../../types/api';
 import type { MediaType, Post, Visibility } from '../../types/post';
 import * as S from './styles';
 
-/** RN03: no máximo um anexo, arquivo ou link. */
-type Attachment = { kind: MediaType; file: File } | { kind: 'LINK'; url: string };
+/** RN03: até 20 imagens, um vídeo ou um link, sem misturar. */
+type Attachment = { kind: MediaType; files: File[] } | { kind: 'LINK'; url: string };
 
 type Outcome =
   | { kind: 'published'; post: Post }
@@ -31,9 +31,36 @@ type FieldErrors = { text?: string; linkUrl?: string; file?: string };
 
 const VISIBILITIES: Visibility[] = ['PUBLIC', 'CONNECTIONS'];
 
-const MEDIA_NAME: Record<MediaType, string> = { IMAGE: 'a imagem', VIDEO: 'o vídeo' };
-
 const LINKEDIN_ERRORS = ['LINKEDIN_NOT_CONNECTED', 'LINKEDIN_TOKEN_EXPIRED'];
+
+/** Mesma referência quando não há arquivo, para o useObjectUrls não refazer as URLs. */
+const NO_FILES: File[] = [];
+
+/** "a imagem", "as 3 imagens" ou "o vídeo", para o andamento do envio. */
+function mediaName(kind: MediaType, count: number) {
+  if (kind === 'VIDEO') return 'o vídeo';
+  return count > 1 ? `as ${count} imagens` : 'a imagem';
+}
+
+/** "3 de 20 imagens · 8,4 MB" */
+function imagesSummary(files: File[]) {
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  return `${files.length} de ${MAX_IMAGES_PER_POST} imagens · ${formatFileSize(total)}`;
+}
+
+// Chave estável de cada arquivo na lista: o mesmo nome pode aparecer duas vezes.
+const fileKeys = new WeakMap<File, number>();
+let lastFileKey = 0;
+
+function fileKey(file: File) {
+  let key = fileKeys.get(file);
+  if (key === undefined) {
+    lastFileKey += 1;
+    key = lastFileKey;
+    fileKeys.set(file, key);
+  }
+  return key;
+}
 
 /** UC04: escrever, anexar, escolher a visibilidade, pré-visualizar e publicar. */
 export function Editor() {
@@ -46,13 +73,18 @@ export function Editor() {
   const textErrorId = useId();
   const linkErrorId = useId();
   const fileErrorId = useId();
+  const imagesSummaryId = useId();
   const visibilityId = useId();
   const previewId = useId();
 
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const linkInputRef = useRef<HTMLInputElement>(null);
+  const imageButtonRef = useRef<HTMLButtonElement>(null);
+  const imageGridRef = useRef<HTMLUListElement>(null);
   const focusLinkInput = useRef(false);
+  /** Posição da imagem removida, para o foco ir ao quadro que tomou o lugar dela. */
+  const focusAfterRemove = useRef<number | null>(null);
 
   const [text, setText] = useState('');
   const [visibility, setVisibility] = useState<Visibility>('PUBLIC');
@@ -63,10 +95,10 @@ export function Editor() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
 
-  const file = attachment && attachment.kind !== 'LINK' ? attachment.file : null;
+  const files = attachment && attachment.kind !== 'LINK' ? attachment.files : NO_FILES;
   const fileKind = attachment && attachment.kind !== 'LINK' ? attachment.kind : null;
   const linkUrl = attachment?.kind === 'LINK' ? attachment.url.trim() : '';
-  const fileUrl = useObjectUrl(file);
+  const fileUrls = useObjectUrls(files);
 
   // RF12/RN02: conta o texto final, com o link que vai ao fim
   const finalText = composePostText(text, linkUrl);
@@ -82,6 +114,15 @@ export function Editor() {
       focusLinkInput.current = false;
       linkInputRef.current?.focus();
     }
+
+    // Sem isso o foco se perderia com o botão de remover que sumiu
+    const removed = focusAfterRemove.current;
+    if (removed !== null) {
+      focusAfterRemove.current = null;
+      const buttons = imageGridRef.current?.querySelectorAll('button');
+      const next = buttons?.[Math.min(removed, buttons.length - 1)];
+      (next ?? imageButtonRef.current)?.focus();
+    }
   }, [attachment]);
 
   /** Qualquer mudança no post tira o resultado anterior da tela. */
@@ -90,18 +131,22 @@ export function Editor() {
   }
 
   function handleFileChange(kind: MediaType, event: ChangeEvent<HTMLInputElement>) {
-    const selected = event.target.files?.[0];
+    const selected = Array.from(event.target.files ?? []);
     // Limpa para que escolher o mesmo arquivo de novo dispare o onChange
     event.target.value = '';
-    if (!selected) return;
+    if (selected.length === 0) return;
+
+    // Imagens novas se somam às do post; um vídeo, ou imagens no lugar de vídeo ou link, substituem o anexo
+    const kept = attachment?.kind === 'IMAGE' && kind === 'IMAGE' ? attachment.files : [];
+    const next = [...kept, ...selected];
 
     // UC04 E2: recusa o anexo e diz o motivo
-    const problem = validateMediaFile(selected, kind);
+    const problem = validateMediaFiles(next, kind);
     if (problem) {
       setErrors((current) => ({ ...current, file: problem }));
       return;
     }
-    setAttachment({ kind, file: selected });
+    setAttachment({ kind, files: next });
     setErrors((current) => ({ ...current, file: undefined, linkUrl: undefined }));
     edited();
   }
@@ -116,6 +161,14 @@ export function Editor() {
   function removeAttachment() {
     setAttachment(null);
     setErrors((current) => ({ ...current, file: undefined, linkUrl: undefined }));
+    edited();
+  }
+
+  function removeImage(index: number) {
+    const remaining = files.filter((_, position) => position !== index);
+    focusAfterRemove.current = index;
+    setAttachment(remaining.length > 0 ? { kind: 'IMAGE', files: remaining } : null);
+    setErrors((current) => ({ ...current, file: undefined }));
     edited();
   }
 
@@ -146,7 +199,7 @@ export function Editor() {
   async function run(action: () => Promise<Post>) {
     setPublishing(true);
     setOutcome(null);
-    setProgress(file ? 0 : null);
+    setProgress(files.length > 0 ? 0 : null);
     try {
       handleResult(await action());
     } catch (caught) {
@@ -168,26 +221,34 @@ export function Editor() {
     setErrors({});
     await run(() =>
       postsService.create(
-        { text, visibility, linkUrl: linkUrl || undefined, file: file ?? undefined },
-        file ? setProgress : undefined,
+        { text, visibility, linkUrl: linkUrl || undefined, files },
+        files.length > 0 ? setProgress : undefined,
       ),
     );
   }
 
-  /** UC06 a partir do Editor: reenvia o mesmo post, com o arquivo ainda anexado (RN08). */
+  /** UC06 a partir do Editor: reenvia o mesmo post, com os arquivos ainda anexados (RN08). */
   async function retry(post: Post) {
-    await run(() =>
-      postsService.retry(post.id, file ? [file] : [], file ? setProgress : undefined),
-    );
+    await run(() => postsService.retry(post.id, files, files.length > 0 ? setProgress : undefined));
   }
 
   const previewAttachment: PreviewAttachment | null =
     attachment?.kind === 'LINK'
       ? { kind: 'LINK', url: linkUrl }
       : attachment?.kind === 'VIDEO'
-        ? { kind: 'VIDEO', url: fileUrl, name: attachment.file.name }
+        ? {
+            kind: 'VIDEO',
+            url: fileUrls.get(attachment.files[0]) ?? null,
+            name: attachment.files[0].name,
+          }
         : attachment
-          ? { kind: 'IMAGE', images: [{ url: fileUrl, name: attachment.file.name }] }
+          ? {
+              kind: 'IMAGE',
+              images: attachment.files.map((file) => ({
+                url: fileUrls.get(file) ?? null,
+                name: file.name,
+              })),
+            }
           : null;
 
   const preview = (
@@ -266,7 +327,7 @@ export function Editor() {
 
                 {attachment && (
                   <S.AttachmentArea>
-                    {attachment.kind === 'LINK' ? (
+                    {attachment.kind === 'LINK' && (
                       <S.Attached>
                         <S.Thumb aria-hidden="true">
                           <Link2 />
@@ -294,27 +355,67 @@ export function Editor() {
                           <X aria-hidden="true" />
                         </S.IconButton>
                       </S.Attached>
-                    ) : (
+                    )}
+
+                    {attachment.kind === 'VIDEO' && (
                       <S.Attached>
                         <S.Thumb aria-hidden="true">
-                          {attachment.kind === 'IMAGE' && fileUrl ? (
-                            <img src={fileUrl} alt="" />
-                          ) : (
-                            <Video />
-                          )}
+                          <Video />
                         </S.Thumb>
-                        <S.FileName title={attachment.file.name}>
-                          {attachment.file.name} · {formatFileSize(attachment.file.size)}
+                        <S.FileName title={attachment.files[0].name}>
+                          {attachment.files[0].name} · {formatFileSize(attachment.files[0].size)}
                         </S.FileName>
                         <S.IconButton
                           type="button"
-                          aria-label={`Remover ${attachment.file.name}`}
+                          aria-label={`Remover ${attachment.files[0].name}`}
                           onClick={removeAttachment}
                         >
                           <X aria-hidden="true" />
                         </S.IconButton>
                       </S.Attached>
                     )}
+
+                    {attachment.kind === 'IMAGE' && (
+                      <>
+                        <S.ImageGrid
+                          ref={imageGridRef}
+                          aria-label="Imagens anexadas"
+                          aria-describedby={imagesSummaryId}
+                        >
+                          {attachment.files.map((file, index) => {
+                            const url = fileUrls.get(file);
+                            return (
+                              <S.ImageTile key={fileKey(file)} title={file.name}>
+                                {url ? <img src={url} alt="" /> : <Image aria-hidden="true" />}
+                                <S.TileRemove
+                                  type="button"
+                                  aria-label={`Remover ${file.name}`}
+                                  onClick={() => removeImage(index)}
+                                >
+                                  <X aria-hidden="true" />
+                                </S.TileRemove>
+                              </S.ImageTile>
+                            );
+                          })}
+                          {attachment.files.length < MAX_IMAGES_PER_POST && (
+                            <li>
+                              <S.AddTile
+                                type="button"
+                                aria-label="Adicionar mais imagens"
+                                aria-describedby={errors.file ? fileErrorId : undefined}
+                                onClick={() => imageInputRef.current?.click()}
+                              >
+                                <Plus aria-hidden="true" />
+                              </S.AddTile>
+                            </li>
+                          )}
+                        </S.ImageGrid>
+                        <S.AttachmentSummary id={imagesSummaryId}>
+                          {imagesSummary(attachment.files)}
+                        </S.AttachmentSummary>
+                      </>
+                    )}
+
                     {errors.linkUrl && (
                       <S.FieldError id={linkErrorId}>{errors.linkUrl}</S.FieldError>
                     )}
@@ -323,8 +424,9 @@ export function Editor() {
 
                 <S.ActionBar>
                   <S.AttachButton
+                    ref={imageButtonRef}
                     type="button"
-                    aria-label="Anexar imagem (JPG, PNG ou GIF, até 50 MB)"
+                    aria-label={`Anexar imagens (até ${MAX_IMAGES_PER_POST}; JPG, PNG ou GIF; até 50 MB cada)`}
                     aria-pressed={attachment?.kind === 'IMAGE'}
                     aria-describedby={errors.file ? fileErrorId : undefined}
                     onClick={() => imageInputRef.current?.click()}
@@ -378,6 +480,7 @@ export function Editor() {
               <S.HiddenInput
                 ref={imageInputRef}
                 type="file"
+                multiple
                 accept={acceptAttribute('IMAGE')}
                 onChange={(event) => handleFileChange('IMAGE', event)}
               />
@@ -412,7 +515,7 @@ export function Editor() {
               {publishing && (
                 <S.Progress>
                   {progress !== null && progress < 1 && fileKind
-                    ? `Enviando ${MEDIA_NAME[fileKind]}… ${Math.round(progress * 100)}%`
+                    ? `Enviando ${mediaName(fileKind, files.length)}… ${Math.round(progress * 100)}%`
                     : fileKind === 'VIDEO'
                       ? 'Publicando no LinkedIn… Vídeos podem levar alguns minutos.'
                       : 'Publicando no LinkedIn…'}
@@ -420,7 +523,14 @@ export function Editor() {
               )}
             </div>
 
-            {outcome && <OutcomeAlert outcome={outcome} fileKind={fileKind} onRetry={retry} />}
+            {outcome && (
+              <OutcomeAlert
+                outcome={outcome}
+                fileKind={fileKind}
+                fileCount={files.length}
+                onRetry={retry}
+              />
+            )}
           </S.Form>
         </S.EditorColumn>
 
@@ -432,13 +542,14 @@ export function Editor() {
 
 type OutcomeAlertProps = {
   outcome: Outcome;
-  /** Tipo do arquivo ainda anexado no Editor, para saber se dá para reenviar daqui. */
+  /** Tipo e quantidade dos arquivos ainda anexados no Editor, para saber se dá para reenviar daqui. */
   fileKind: MediaType | null;
+  fileCount: number;
   onRetry(post: Post): void;
 };
 
 /** RF15: o link do post publicado, ou o motivo da falha. */
-function OutcomeAlert({ outcome, fileKind, onRetry }: OutcomeAlertProps) {
+function OutcomeAlert({ outcome, fileKind, fileCount, onRetry }: OutcomeAlertProps) {
   if (outcome.kind === 'published') {
     const { postUrl } = outcome.post;
     return (
@@ -459,8 +570,9 @@ function OutcomeAlert({ outcome, fileKind, onRetry }: OutcomeAlertProps) {
 
   if (outcome.kind === 'failed') {
     const { post } = outcome;
-    // RN08: post com mídia só é reenviado daqui se o mesmo tipo de arquivo ainda estiver anexado
-    const canRetryHere = !post.mediaType || post.mediaType === fileKind;
+    // RN08: post com mídia só é reenviado daqui se os mesmos arquivos ainda estiverem anexados
+    const canRetryHere =
+      !post.mediaType || (post.mediaType === fileKind && post.mediaCount === fileCount);
     return (
       <Alert
         action={

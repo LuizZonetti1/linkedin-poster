@@ -27,5 +27,6 @@ export type CreatePostInput = {
   text: string;
   visibility: Visibility;
   linkUrl?: string;
-  file?: File;
+  /** Até 20 imagens ou um vídeo, na ordem em que aparecem no post. */
+  files?: File[];
 };

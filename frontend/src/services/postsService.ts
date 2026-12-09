@@ -27,7 +27,7 @@ export const postsService = {
     form.append('text', input.text);
     form.append('visibility', input.visibility);
     if (input.linkUrl) form.append('linkUrl', input.linkUrl);
-    if (input.file) form.append('file', input.file);
+    appendFiles(form, input.files);
 
     const { data } = await api.post<{ post: Post }>('/posts', form, {
       onUploadProgress: progressHandler(onProgress),
