@@ -17,6 +17,7 @@ export type ErrorCode =
   | 'MEDIA_TYPE_MISMATCH'
   | 'MEDIA_COUNT_MISMATCH'
   | 'FILE_TOO_LARGE'
+  | 'FILES_TOO_LARGE'
   | 'UNSUPPORTED_FILE_TYPE';
 
 /**

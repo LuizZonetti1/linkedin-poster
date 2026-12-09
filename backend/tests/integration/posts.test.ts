@@ -1,8 +1,13 @@
+import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../src/app';
 import { timing } from '../../src/lib/timing';
-import { MAX_FILE_SIZE_BYTES, MAX_FILES_PER_POST } from '../../src/middleware/upload';
+import {
+  MAX_FILE_SIZE_BYTES,
+  MAX_FILES_PER_POST,
+  MAX_TOTAL_SIZE_BYTES,
+} from '../../src/middleware/upload';
 import {
   authHeader,
   connectLinkedIn,
@@ -24,6 +29,9 @@ import { gifFile, jpegFile, mp4File, pngFile } from '../helpers/files';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
+
+// O fetch de verdade, guardado antes de o LinkedIn falso tomar o lugar dele
+const realFetch = globalThis.fetch;
 
 let linkedin: FakeLinkedIn;
 
@@ -350,6 +358,55 @@ describe('POST /posts (UC04)', () => {
       expect(response.status).toBe(400);
       expect(response.body.error.fields.file).toBe('Envie no máximo 20 imagens por post.');
       expect(db.post.rows).toHaveLength(0);
+    });
+
+    it('recusa quando os arquivos somam mais de 100 MB (RN04)', async () => {
+      const { auth } = await createConnectedUser();
+      // Cada um abaixo de 50 MB; juntos passam do total
+      const size = Math.ceil(MAX_TOTAL_SIZE_BYTES / 3) + 1024 * 1024;
+
+      const response = await publish(auth)
+        .field('text', 'Fotos pesadas')
+        .attach('file', jpegFile(size), { filename: 'a.jpg', contentType: 'image/jpeg' })
+        .attach('file', jpegFile(size), { filename: 'b.jpg', contentType: 'image/jpeg' })
+        .attach('file', jpegFile(size), { filename: 'c.jpg', contentType: 'image/jpeg' });
+
+      expect(response.status).toBe(413);
+      expect(response.body.error.code).toBe('FILES_TOO_LARGE');
+      expect(db.post.rows).toHaveLength(0);
+    });
+
+    it('confere o total também quando o envio vem sem Content-Length (RN04)', async () => {
+      const { auth } = await createConnectedUser();
+      const size = Math.ceil(MAX_TOTAL_SIZE_BYTES / 3) + 1024 * 1024;
+      const form = new FormData();
+      form.append('text', 'Fotos pesadas');
+      for (const name of ['a.jpg', 'b.jpg', 'c.jpg']) {
+        form.append('file', new Blob([jpegFile(size)], { type: 'image/jpeg' }), name);
+      }
+      // Como stream, o corpo vai em partes (chunked), sem o tamanho declarado
+      const encoded = new Response(form);
+      const server = app.listen(0);
+      const { port } = server.address() as AddressInfo;
+
+      try {
+        const response = await realFetch(`http://127.0.0.1:${port}/posts`, {
+          method: 'POST',
+          headers: {
+            Authorization: auth,
+            'Content-Type': encoded.headers.get('content-type') ?? '',
+          },
+          body: encoded.body,
+          duplex: 'half',
+        } as RequestInit);
+        const body = (await response.json()) as { error: { code: string } };
+
+        expect(response.status).toBe(413);
+        expect(body.error.code).toBe('FILES_TOO_LARGE');
+        expect(db.post.rows).toHaveLength(0);
+      } finally {
+        server.close();
+      }
     });
 
     it('recusa formato não aceito (RN04, UC04 E2)', async () => {
