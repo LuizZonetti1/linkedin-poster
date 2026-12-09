@@ -184,9 +184,11 @@ export function Editor() {
   const previewAttachment: PreviewAttachment | null =
     attachment?.kind === 'LINK'
       ? { kind: 'LINK', url: linkUrl }
-      : attachment
-        ? { kind: attachment.kind, url: fileUrl, name: attachment.file.name }
-        : null;
+      : attachment?.kind === 'VIDEO'
+        ? { kind: 'VIDEO', url: fileUrl, name: attachment.file.name }
+        : attachment
+          ? { kind: 'IMAGE', images: [{ url: fileUrl, name: attachment.file.name }] }
+          : null;
 
   const preview = (
     <PostPreview

@@ -86,6 +86,50 @@ export const Media = styled.div`
   }
 `;
 
+/** Colunas (de 6) que uma imagem ocupa no mosaico. */
+export type MosaicSpan = 2 | 3 | 6;
+
+const MOSAIC_HEIGHT = { 6: 'mosaicFull', 3: 'mosaicHalf', 2: 'mosaicThird' } as const;
+
+// Várias imagens, arrumadas como no feed do LinkedIn
+export const Mosaic = styled.div`
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: ${({ theme }) => theme.space[2]};
+`;
+
+export const MosaicItem = styled.div<{ $span: MosaicSpan }>`
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  grid-column: span ${({ $span }) => $span};
+  height: ${({ $span, theme }) => theme.sizes[MOSAIC_HEIGHT[$span]]};
+  overflow: hidden;
+  background: ${({ theme }) => theme.colors.previa.midia};
+  color: ${({ theme }) => theme.colors.previa.textoSecundario};
+  font-size: ${({ theme }) => theme.fontSizes.xs};
+  overflow-wrap: anywhere;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+`;
+
+export const MoreImages = styled.div`
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: ${({ theme }) => theme.colors.previa.sobreposicao};
+  color: ${({ theme }) => theme.colors.previa.textoSobreposicao};
+  font-size: ${({ theme }) => theme.fontSizes['3xl']};
+  font-weight: ${({ theme }) => theme.fontWeights.semibold};
+`;
+
 export const LinkCard = styled.div`
   display: flex;
   flex-direction: column;

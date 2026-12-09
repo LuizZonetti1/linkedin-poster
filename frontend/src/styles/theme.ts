@@ -50,6 +50,9 @@ export const theme = {
       textoSecundario: '#475467',
       midia: '#e4e7ec',
       avatar: '#d0d5dd',
+      /** Escurece a última imagem do mosaico, sob o "+N" das que não aparecem. */
+      sobreposicao: 'rgba(16, 24, 40, 0.6)',
+      textoSobreposicao: '#ffffff',
     },
   },
 
@@ -136,6 +139,10 @@ export const theme = {
     thumbHeightMobile: '32px',
     previewMedia: '170px',
     previewMediaMax: '320px',
+    /** Altura das imagens no mosaico da prévia: linha inteira, metade e um terço. */
+    mosaicFull: '220px',
+    mosaicHalf: '180px',
+    mosaicThird: '120px',
     editorMinHeight: '260px',
     editorMinHeightMobile: '200px',
     previewWidth: '380px',
