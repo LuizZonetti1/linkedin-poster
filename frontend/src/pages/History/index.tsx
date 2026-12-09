@@ -5,7 +5,7 @@ import { HistoryItem } from '../../components/HistoryItem';
 import { Loader } from '../../components/Loader';
 import { useLinkedInStatus } from '../../hooks/useLinkedInStatus';
 import { toApiError } from '../../lib/apiError';
-import { validateMediaFile } from '../../lib/media';
+import { validateRetryFiles } from '../../lib/media';
 import { paths } from '../../routes/paths';
 import { postsService } from '../../services/postsService';
 import type { Post } from '../../types/post';
@@ -46,10 +46,10 @@ export function History() {
     });
   }
 
-  async function handleRetry(post: Post, file?: File) {
-    // RN04 de novo para o arquivo escolhido no reenvio (RN08)
-    if (post.mediaType && file) {
-      const problem = validateMediaFile(file, post.mediaType);
+  async function handleRetry(post: Post, files: File[] = []) {
+    // RN04 de novo para os arquivos escolhidos no reenvio, e os mesmos de antes (RN08)
+    if (post.mediaType && files.length > 0) {
+      const problem = validateRetryFiles(post.mediaType, post.mediaCount, files);
       if (problem) {
         setRetryError(post.id, problem);
         return;
@@ -60,7 +60,7 @@ export function History() {
     setRetryError(post.id, null);
     setAnnouncement('');
     try {
-      const updated = await postsService.retry(post.id, file);
+      const updated = await postsService.retry(post.id, files);
       setPosts((current) =>
         current ? current.map((item) => (item.id === updated.id ? updated : item)) : current,
       );

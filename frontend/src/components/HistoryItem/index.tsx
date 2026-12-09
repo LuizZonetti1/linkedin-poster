@@ -2,15 +2,15 @@ import { ArrowUpRight } from 'lucide-react';
 import { type ChangeEvent, useRef } from 'react';
 import { attachmentLabel, formatDateTime, VISIBILITY_LABEL } from '../../lib/format';
 import { acceptAttribute } from '../../lib/media';
-import type { MediaType, Post } from '../../types/post';
+import type { Post } from '../../types/post';
 import { Button, ButtonLink } from '../Button';
 import { StatusBadge } from '../StatusBadge';
 import * as S from './styles';
 
 export type HistoryItemProps = {
   post: Post;
-  /** UC06. Se o post tinha imagem ou vídeo, chega com o arquivo escolhido de novo (RN08). */
-  onRetry(post: Post, file?: File): void;
+  /** UC06. Se o post tinha imagens ou vídeo, chega com os arquivos escolhidos de novo (RN08). */
+  onRetry(post: Post, files?: File[]): void;
   retrying?: boolean;
   /** Bloqueia o reenvio enquanto outra publicação está em andamento (RN07). */
   retryDisabled?: boolean;
@@ -18,10 +18,12 @@ export type HistoryItemProps = {
   retryError?: string | null;
 };
 
-const CHOOSE_AGAIN: Record<MediaType, string> = {
-  IMAGE: 'Para tentar de novo, escolha a imagem outra vez.',
-  VIDEO: 'Para tentar de novo, escolha o vídeo outra vez.',
-};
+/** RN08: o que escolher de novo para reenviar. */
+function chooseAgainMessage({ mediaType, mediaCount }: Post) {
+  if (mediaType === 'VIDEO') return 'Para tentar de novo, escolha o vídeo outra vez.';
+  if (mediaCount > 1) return `Para tentar de novo, escolha as ${mediaCount} imagens outra vez.`;
+  return 'Para tentar de novo, escolha a imagem outra vez.';
+}
 
 export function HistoryItem({
   post,
@@ -47,10 +49,10 @@ export function HistoryItem({
   }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files ?? []);
     // Limpa para que escolher o mesmo arquivo de novo dispare o onChange
     event.target.value = '';
-    if (file) onRetry(post, file);
+    if (files.length > 0) onRetry(post, files);
   }
 
   return (
@@ -59,9 +61,7 @@ export function HistoryItem({
         <S.Meta>{meta}</S.Meta>
         <S.Excerpt>{post.text}</S.Excerpt>
         {failed && post.error && <S.Reason>Motivo: {post.error}</S.Reason>}
-        {failed && post.mediaType && !retryError && (
-          <S.Notice>{CHOOSE_AGAIN[post.mediaType]}</S.Notice>
-        )}
+        {failed && post.mediaType && !retryError && <S.Notice>{chooseAgainMessage(post)}</S.Notice>}
         {retryError && <S.Reason role="alert">{retryError}</S.Reason>}
       </S.Info>
 
@@ -89,6 +89,7 @@ export function HistoryItem({
               <S.FileInput
                 ref={fileInputRef}
                 type="file"
+                multiple={post.mediaCount > 1}
                 accept={acceptAttribute(post.mediaType)}
                 onChange={handleFileChange}
               />

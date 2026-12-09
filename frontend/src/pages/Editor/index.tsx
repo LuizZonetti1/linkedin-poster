@@ -176,7 +176,9 @@ export function Editor() {
 
   /** UC06 a partir do Editor: reenvia o mesmo post, com o arquivo ainda anexado (RN08). */
   async function retry(post: Post) {
-    await run(() => postsService.retry(post.id, file ?? undefined, file ? setProgress : undefined));
+    await run(() =>
+      postsService.retry(post.id, file ? [file] : [], file ? setProgress : undefined),
+    );
   }
 
   const previewAttachment: PreviewAttachment | null =

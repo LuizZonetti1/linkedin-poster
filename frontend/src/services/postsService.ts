@@ -1,7 +1,7 @@
 import { api } from '../lib/api';
 import type { CreatePostInput, Post } from '../types/post';
 
-/** Progresso do envio do arquivo para a API, de 0 a 1. */
+/** Progresso do envio dos arquivos para a API, de 0 a 1. */
 type UploadProgress = (fraction: number) => void;
 
 function progressHandler(onProgress?: UploadProgress) {
@@ -9,6 +9,11 @@ function progressHandler(onProgress?: UploadProgress) {
   return ({ loaded, total }: { loaded: number; total?: number }) => {
     if (total) onProgress(Math.min(1, loaded / total));
   };
+}
+
+/** Cada arquivo vai num campo `file` repetido, na ordem em que aparece no post. */
+function appendFiles(form: FormData, files: File[] = []) {
+  for (const file of files) form.append('file', file);
 }
 
 export const postsService = {
@@ -36,10 +41,10 @@ export const postsService = {
     return data.posts;
   },
 
-  /** UC06. Se o post tinha imagem ou vídeo, o arquivo vai de novo (RN08). */
-  async retry(id: string, file?: File, onProgress?: UploadProgress) {
+  /** UC06. Se o post tinha imagens ou vídeo, os arquivos vão de novo (RN08). */
+  async retry(id: string, files: File[] = [], onProgress?: UploadProgress) {
     const form = new FormData();
-    if (file) form.append('file', file);
+    appendFiles(form, files);
 
     const { data } = await api.post<{ post: Post }>(`/posts/${id}/retry`, form, {
       onUploadProgress: progressHandler(onProgress),
