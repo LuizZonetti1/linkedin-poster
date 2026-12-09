@@ -42,7 +42,7 @@ enum PostVisibility {
   CONNECTIONS
 }
 
-/// RN03/RN04: no máximo um anexo de arquivo. Link fica em linkUrl.
+/// RN03/RN04: até 20 imagens ou um vídeo, sem misturar. Link fica em linkUrl.
 enum MediaType {
   IMAGE
   VIDEO
@@ -54,6 +54,8 @@ model Post {
   user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   text            String
   mediaType       MediaType?
+  /// Quantos arquivos o post tinha (0 sem mídia). O reenvio pede todos de novo (RN08).
+  mediaCount      Int            @default(0)
   linkUrl         String?
   visibility      PostVisibility @default(PUBLIC)
   status          PostStatus     @default(PUBLISHING)

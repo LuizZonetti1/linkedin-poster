@@ -55,6 +55,7 @@ type PostSeed = {
   text?: string;
   status?: 'PUBLISHING' | 'PUBLISHED' | 'FAILED';
   mediaType?: 'IMAGE' | 'VIDEO' | null;
+  mediaCount?: number;
   linkUrl?: string | null;
   linkedinPostUrn?: string | null;
   error?: string | null;

@@ -228,6 +228,7 @@ export function createFakePrisma() {
     defaults: () => ({
       id: randomUUID(),
       mediaType: null,
+      mediaCount: 0,
       linkUrl: null,
       visibility: 'PUBLIC',
       status: 'PUBLISHING',
