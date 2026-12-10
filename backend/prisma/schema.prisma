@@ -16,6 +16,7 @@ model User {
   createdAt    DateTime         @default(now())
   linkedin     LinkedInAccount?
   posts        Post[]
+  storedMedia  PostMedia[]
 }
 
 /// Credencial do LinkedIn. O token vale 60 dias (RN10) e nunca sai em resposta (RNF21).
@@ -30,7 +31,9 @@ model LinkedInAccount {
 }
 
 /// RN13: PUBLISHING -> PUBLISHED ou PUBLISHING -> FAILED; reenvio volta para PUBLISHING.
+/// Um post agendado começa em SCHEDULED e passa a PUBLISHING no horário (RF19, RN16).
 enum PostStatus {
+  SCHEDULED
   PUBLISHING
   PUBLISHED
   FAILED
@@ -66,6 +69,36 @@ model Post {
   /// Marca o início da última tentativa; usado para destravar PUBLISHING interrompido.
   updatedAt       DateTime       @updatedAt
   publishedAt     DateTime?
+  /// RF19: horário marcado, em UTC. null = publicação imediata.
+  scheduledAt     DateTime?
+  media           PostMedia[]
 
   @@index([userId, createdAt(sort: Desc)])
+  /// Consulta do publicador: SCHEDULED com horário vencido.
+  @@index([status, scheduledAt])
+}
+
+/// RN19: arquivo de um post agendado guardado no bucket privado (RNF25). A linha
+/// existe enquanto o arquivo existe; só a limpeza do publicador apaga do bucket.
+model PostMedia {
+  id          String    @id @default(uuid())
+  /// null depois que o post é cancelado (RN18); a linha fica até a limpeza.
+  postId      String?
+  post        Post?     @relation(fields: [postId], references: [id], onDelete: SetNull)
+  /// Dono do arquivo, para apagar os dados do usuário (RNF22) mesmo sem o post.
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Ordem do arquivo no post (0 a 19).
+  position    Int
+  /// Caminho no bucket: {userId}/{postId}/{position}.
+  storageKey  String    @unique
+  mimeType    String
+  size        Int
+  /// A partir de quando a limpeza pode apagar o arquivo. null = ainda em uso.
+  deleteAfter DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([postId, position])
+  @@index([deleteAfter])
+  @@index([userId])
 }

@@ -111,6 +111,8 @@ type ModelOptions = {
   unique?: string[];
   partialUnique?: PartialUnique[];
   hasUpdatedAt?: boolean;
+  /** Efeito das chaves estrangeiras de outras tabelas (ex.: onDelete SetNull). */
+  afterDelete?: (deleted: Row[]) => void;
 };
 
 export class FakeModel {
@@ -169,6 +171,11 @@ export class FakeModel {
     return pick(row, select);
   }
 
+  async createMany({ data }: { data: Row[] }) {
+    for (const item of data) await this.create({ data: item });
+    return { count: data.length };
+  }
+
   private applyUpdate(row: Row, data: Row) {
     const next = { ...row, ...structuredClone(data) };
     if (this.options.hasUpdatedAt && !('updatedAt' in data)) next.updatedAt = new Date();
@@ -207,10 +214,10 @@ export class FakeModel {
   }
 
   async deleteMany({ where }: { where?: Where } = {}) {
-    const keep = this.rows.filter((row) => !matches(row, where));
-    const count = this.rows.length - keep.length;
-    this.rows = keep;
-    return { count };
+    const deleted = this.rows.filter((row) => matches(row, where));
+    this.rows = this.rows.filter((row) => !matches(row, where));
+    this.options.afterDelete?.(deleted);
+    return { count: deleted.length };
   }
 }
 
@@ -237,22 +244,39 @@ export function createFakePrisma() {
       createdAt: new Date(),
       updatedAt: new Date(),
       publishedAt: null,
+      scheduledAt: null,
     }),
     // Espelha a migration 20261204090000_um_post_publicando_por_usuario (RN07)
     partialUnique: [
       { name: 'Post_userId_publishing_key', fields: ['userId'], where: { status: 'PUBLISHING' } },
     ],
     hasUpdatedAt: true,
+    // PostMedia.postId: onDelete SetNull (o arquivo fica até a limpeza, RN18)
+    afterDelete(deleted) {
+      const ids = new Set(deleted.map((row) => row.id));
+      for (const media of postMedia.rows) {
+        if (ids.has(media.postId)) media.postId = null;
+      }
+    },
+  });
+  const postMedia = new FakeModel('PostMedia', {
+    defaults: () => ({ id: randomUUID(), deleteAfter: null, createdAt: new Date() }),
+    unique: ['storageKey'],
   });
 
+  const models = { user, linkedInAccount, post, postMedia };
+
   return {
-    user,
-    linkedInAccount,
-    post,
+    ...models,
     reset() {
-      user.rows = [];
-      linkedInAccount.rows = [];
-      post.rows = [];
+      for (const model of Object.values(models)) model.rows = [];
+    },
+    /**
+     * Transação interativa sem rollback: os services fazem a checagem que pode
+     * falhar antes de qualquer escrita, então o resultado é o mesmo do banco real.
+     */
+    async $transaction<T>(work: (tx: typeof models) => Promise<T>): Promise<T> {
+      return work(models);
     },
     async $disconnect() {},
   };

@@ -53,7 +53,8 @@ export async function createConnectedUser() {
 
 type PostSeed = {
   text?: string;
-  status?: 'PUBLISHING' | 'PUBLISHED' | 'FAILED';
+  status?: 'SCHEDULED' | 'PUBLISHING' | 'PUBLISHED' | 'FAILED';
+  scheduledAt?: Date | null;
   mediaType?: 'IMAGE' | 'VIDEO' | null;
   mediaCount?: number;
   linkUrl?: string | null;
