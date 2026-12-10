@@ -44,3 +44,20 @@ export const Empty = styled.div`
     font-size: ${({ theme }) => theme.fontSizes.base};
   }
 `;
+
+/** UC05 A3: agendados à parte, no topo. Ainda não está no Figma. */
+export const Section = styled.section`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.space[12]};
+`;
+
+/** Mesmo rótulo de "Como vai aparecer" na prévia do Editor. */
+export const SectionTitle = styled.h2`
+  color: ${({ theme }) => theme.colors.texto.secundario};
+  font-size: ${({ theme }) => theme.fontSizes.sm};
+  font-weight: ${({ theme }) => theme.fontWeights.semibold};
+  letter-spacing: ${({ theme }) => theme.letterSpacings.label};
+  line-height: ${({ theme }) => theme.lineHeights.tight};
+  text-transform: uppercase;
+`;
