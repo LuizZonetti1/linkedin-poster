@@ -29,7 +29,7 @@ backend/
    ├─ config/      # env.ts (valida o .env com zod), cors.ts
    ├─ controllers/ # recebem req/res, chamam o service, respondem
    ├─ data/        # prisma.ts (instância única do PrismaClient)
-   ├─ lib/         # linkedinClient.ts, jwt.ts, escapeCommentary.ts
+   ├─ lib/         # linkedinClient.ts, storageClient.ts, jwt.ts, escapeCommentary.ts
    ├─ middleware/  # ensureAuthenticated, validate(schema), upload, errorHandler
    ├─ routes/      # auth, linkedin, posts, index
    ├─ schemes/     # schemas zod
@@ -43,10 +43,10 @@ Regras:
 - Rota → controller → service. Regra de negócio só no service; controller fino.
 - Todo body, query e params validado com zod em `schemes/` via middleware `validate`.
 - Erros sobem como `AppError` e o `errorHandler` responde no formato `{ error: { code, message } }`.
-- Toda consulta ao banco filtra por `req.user.id`, nunca por um id vindo do body.
+- Toda consulta ao banco filtra por `req.user.id`, nunca por um id vindo do body. Única exceção: o publicador de agendados, que não atende requisição e usa o `userId` da própria linha do post.
 - Segredos só no `.env` do backend. Token do LinkedIn e hash de senha nunca saem em resposta nem em log.
 - Chamadas ao LinkedIn só por `lib/linkedinClient.ts`, com `fetch` nativo, headers `LinkedIn-Version` (do env) e `X-Restli-Protocol-Version: 2.0.0`.
-- Mídia não é guardada: multer em memória → upload ao LinkedIn → descarta.
+- Mídia não é guardada: multer em memória → upload ao LinkedIn → descarta. Exceção (v1.1): a mídia de post agendado espera no bucket privado do Supabase Storage, só por `lib/storageClient.ts`, e só a limpeza do publicador apaga arquivos de lá (ver "Agendamento" em `docs/arquitetura.md`).
 
 ## Frontend
 
