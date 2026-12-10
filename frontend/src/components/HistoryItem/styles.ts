@@ -86,7 +86,7 @@ export const FileInput = styled.input`
   display: none;
 `;
 
-// UC09: alterar horário e confirmar o cancelamento. Ainda não estão no Figma.
+// UC09: alterar horário e confirmar o cancelamento. Figma: Item do histórico — agendado (14:175).
 const panel = css`
   display: flex;
   gap: ${({ theme }) => theme.space[12]};

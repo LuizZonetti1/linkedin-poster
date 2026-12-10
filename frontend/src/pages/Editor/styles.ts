@@ -478,8 +478,8 @@ export const HiddenInput = styled.input`
   display: none;
 `;
 
-// RF19: publicar agora ou agendar. Ainda não está no Figma; segue o par
-// AttachButton/Select (chip com borda, destaque no escolhido).
+// RF19: publicar agora ou agendar. Figma: Opção de publicação (14:119), no Editor
+// (3:13), no Editor — celular (3:194) e, com o campo de data e hora, no Editor — agendar (15:133).
 export const WhenGroup = styled.fieldset`
   display: flex;
   flex-direction: column;

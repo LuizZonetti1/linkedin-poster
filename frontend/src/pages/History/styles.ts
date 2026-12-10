@@ -45,7 +45,7 @@ export const Empty = styled.div`
   }
 `;
 
-/** UC05 A3: agendados à parte, no topo. Ainda não está no Figma. */
+/** UC05 A3: agendados à parte, no topo. Figma: seções Agendados (15:220) e Enviados (15:247). */
 export const Section = styled.section`
   display: flex;
   flex-direction: column;

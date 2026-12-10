@@ -1,8 +1,8 @@
 import styled, { css } from 'styled-components';
 import type { PostStatus } from '../../types/post';
 
-// Figma: Status do post (1:39), variantes Publicado, Falhou e Publicando.
-// Agendado (RF19) ainda não está no Figma: usa as variáveis do chip, neutras.
+// Figma: Status do post (1:46), variantes Publicado, Falhou, Publicando e Agendado (14:89).
+// Agendado (RF19) usa as variáveis do chip, neutras, com borda borda/padrao.
 const variants: Record<PostStatus, ReturnType<typeof css>> = {
   SCHEDULED: css`
     background: ${({ theme }) => theme.colors.fundo.chip};
