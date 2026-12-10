@@ -19,14 +19,16 @@ function appendFiles(form: FormData, files: File[] = []) {
 export const postsService = {
   /**
    * UC04. A API responde 201 com o post já como PUBLISHED ou FAILED (com o motivo
-   * em `error`). Erros antes de criar o post (validação, LinkedIn desconectado,
-   * outro post publicando) chegam como erro HTTP.
+   * em `error`), ou SCHEDULED quando vai `scheduledAt` (UC08). Erros antes de criar
+   * o post (validação, LinkedIn desconectado, outro post publicando) chegam como
+   * erro HTTP.
    */
   async create(input: CreatePostInput, onProgress?: UploadProgress) {
     const form = new FormData();
     form.append('text', input.text);
     form.append('visibility', input.visibility);
     if (input.linkUrl) form.append('linkUrl', input.linkUrl);
+    if (input.scheduledAt) form.append('scheduledAt', input.scheduledAt);
     appendFiles(form, input.files);
 
     const { data } = await api.post<{ post: Post }>('/posts', form, {
@@ -41,7 +43,21 @@ export const postsService = {
     return data.posts;
   },
 
-  /** UC06. Se o post tinha imagens ou vídeo, os arquivos vão de novo (RN08). */
+  /** RF20 / UC09: novo horário (ISO 8601 com fuso) de um post agendado. */
+  async reschedule(id: string, scheduledAt: string) {
+    const { data } = await api.patch<{ post: Post }>(`/posts/${id}/schedule`, { scheduledAt });
+    return data.post;
+  },
+
+  /** RF21 / UC09 A1: cancela um post agendado; ele some do histórico (RN18). */
+  async cancel(id: string) {
+    await api.delete(`/posts/${id}`);
+  },
+
+  /**
+   * UC06. Se o post tinha imagens ou vídeo e eles não estão mais guardados, os
+   * arquivos vão de novo (RN08); se estão guardados, vai sem arquivo (RN20).
+   */
   async retry(id: string, files: File[] = [], onProgress?: UploadProgress) {
     const form = new FormData();
     appendFiles(form, files);

@@ -1,10 +1,11 @@
-import { ChevronDown, Image, Link2, Plus, Video, X } from 'lucide-react';
+import { CalendarClock, ChevronDown, Image, Link2, Plus, Send, Video, X } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTheme } from 'styled-components';
 import { Alert } from '../../components/Alert';
 import { Button } from '../../components/Button';
 import { PostPreview, type PreviewAttachment } from '../../components/PostPreview';
+import { TextField } from '../../components/TextField';
 import { useLinkedInStatus } from '../../hooks/useLinkedInStatus';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useObjectUrls } from '../../hooks/useObjectUrls';
@@ -13,6 +14,13 @@ import { formatFileSize, formatNumber, VISIBILITY_LABEL } from '../../lib/format
 import { canPublishWith, connectionSummary } from '../../lib/linkedinStatus';
 import { acceptAttribute, MAX_IMAGES_PER_POST, validateMediaFiles } from '../../lib/media';
 import { composePostText, INVALID_LINK_MESSAGE, isHttpUrl, MAX_POST_LENGTH } from '../../lib/post';
+import {
+  defaultScheduleValue,
+  formatScheduleMoment,
+  scheduleProblem,
+  toBrasiliaInputValue,
+  toScheduleIso,
+} from '../../lib/schedule';
 import { paths } from '../../routes/paths';
 import { postsService } from '../../services/postsService';
 import type { ApiError } from '../../types/api';
@@ -24,10 +32,14 @@ type Attachment = { kind: MediaType; files: File[] } | { kind: 'LINK'; url: stri
 
 type Outcome =
   | { kind: 'published'; post: Post }
+  | { kind: 'scheduled'; post: Post }
   | { kind: 'failed'; post: Post }
   | { kind: 'error'; error: ApiError };
 
-type FieldErrors = { text?: string; linkUrl?: string; file?: string };
+type FieldErrors = { text?: string; linkUrl?: string; file?: string; scheduledAt?: string };
+
+/** UC04 publica na hora; UC08 agenda para uma data e hora. */
+type When = 'now' | 'schedule';
 
 const VISIBILITIES: Visibility[] = ['PUBLIC', 'CONNECTIONS'];
 
@@ -62,7 +74,7 @@ function fileKey(file: File) {
   return key;
 }
 
-/** UC04: escrever, anexar, escolher a visibilidade, pré-visualizar e publicar. */
+/** UC04: escrever, anexar, escolher a visibilidade, pré-visualizar e publicar ou agendar (UC08). */
 export function Editor() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.queries.mobile);
@@ -76,10 +88,12 @@ export function Editor() {
   const imagesSummaryId = useId();
   const visibilityId = useId();
   const previewId = useId();
+  const whenName = useId();
 
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const linkInputRef = useRef<HTMLInputElement>(null);
+  const scheduleInputRef = useRef<HTMLInputElement>(null);
   const imageButtonRef = useRef<HTMLButtonElement>(null);
   const imageGridRef = useRef<HTMLUListElement>(null);
   const focusLinkInput = useRef(false);
@@ -94,7 +108,11 @@ export function Editor() {
   const [progress, setProgress] = useState<number | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [when, setWhen] = useState<When>('now');
+  /** Valor do campo datetime-local, no horário de Brasília (RN15). */
+  const [scheduleValue, setScheduleValue] = useState('');
 
+  const scheduling = when === 'schedule';
   const files = attachment && attachment.kind !== 'LINK' ? attachment.files : NO_FILES;
   const fileKind = attachment && attachment.kind !== 'LINK' ? attachment.kind : null;
   const linkUrl = attachment?.kind === 'LINK' ? attachment.url.trim() : '';
@@ -172,12 +190,32 @@ export function Editor() {
     edited();
   }
 
+  function chooseWhen(next: When) {
+    setWhen(next);
+    // RN15: sugere um horário para o usuário só ajustar
+    if (next === 'schedule' && !scheduleValue) setScheduleValue(defaultScheduleValue());
+    setErrors((current) => ({ ...current, scheduledAt: undefined }));
+    edited();
+  }
+
+  function clearPost() {
+    setText('');
+    setAttachment(null);
+    setPreviewOpen(false);
+    setWhen('now');
+    setScheduleValue('');
+  }
+
   function handleResult(post: Post) {
     if (post.status === 'PUBLISHED') {
       setOutcome({ kind: 'published', post });
-      setText('');
-      setAttachment(null);
-      setPreviewOpen(false);
+      clearPost();
+      return;
+    }
+    // UC08 passo 5: agendado; sai sozinho no horário
+    if (post.status === 'SCHEDULED') {
+      setOutcome({ kind: 'scheduled', post });
+      clearPost();
       return;
     }
     // UC04 E4: ficou salvo como Falhou, com o motivo (RN14)
@@ -191,6 +229,7 @@ export function Editor() {
       text: apiError.fields.text,
       linkUrl: apiError.fields.linkUrl,
       file: apiError.fields.file,
+      scheduledAt: apiError.fields.scheduledAt,
     });
     setOutcome({ kind: 'error', error: apiError });
     if (LINKEDIN_ERRORS.includes(apiError.code)) void refreshLinkedIn();
@@ -218,10 +257,23 @@ export function Editor() {
       linkInputRef.current?.focus();
       return;
     }
+
+    // UC08 E1: confere o horário antes de enviar os arquivos (RN15)
+    let scheduledAt: string | undefined;
+    if (scheduling) {
+      const problem = scheduleProblem(scheduleValue, linkedin?.expiresAt ?? null);
+      if (problem) {
+        setErrors((current) => ({ ...current, scheduledAt: problem }));
+        scheduleInputRef.current?.focus();
+        return;
+      }
+      scheduledAt = toScheduleIso(scheduleValue);
+    }
+
     setErrors({});
     await run(() =>
       postsService.create(
-        { text, visibility, linkUrl: linkUrl || undefined, files },
+        { text, visibility, linkUrl: linkUrl || undefined, files, scheduledAt },
         files.length > 0 ? setProgress : undefined,
       ),
     );
@@ -282,10 +334,77 @@ export function Editor() {
     </S.VisibilityField>
   );
 
+  const submitLabel = publishing
+    ? scheduling
+      ? 'Agendando…'
+      : 'Publicando…'
+    : scheduling
+      ? 'Agendar'
+      : 'Publicar';
+
   const publishButton = (
     <Button type="submit" size={isMobile ? 'lg' : 'md'} loading={publishing} disabled={!canSubmit}>
-      {publishing ? 'Publicando…' : 'Publicar'}
+      {submitLabel}
     </Button>
+  );
+
+  const connectionExpiresAt = linkedin?.expiresAt ?? null;
+
+  // RF19: publicar agora ou agendar (UC08), com o horário de Brasília (RN15)
+  const whenControl = (
+    <S.WhenGroup>
+      <S.WhenLegend>Quando publicar</S.WhenLegend>
+      <S.WhenOptions>
+        <S.WhenOption $checked={!scheduling}>
+          <input
+            type="radio"
+            name={whenName}
+            value="now"
+            checked={!scheduling}
+            onChange={() => chooseWhen('now')}
+          />
+          <Send aria-hidden="true" />
+          Agora
+        </S.WhenOption>
+        <S.WhenOption $checked={scheduling}>
+          <input
+            type="radio"
+            name={whenName}
+            value="schedule"
+            checked={scheduling}
+            onChange={() => chooseWhen('schedule')}
+          />
+          <CalendarClock aria-hidden="true" />
+          Agendar
+        </S.WhenOption>
+      </S.WhenOptions>
+
+      {scheduling && (
+        <S.WhenField>
+          <TextField
+            ref={scheduleInputRef}
+            type="datetime-local"
+            label="Data e hora"
+            hint={
+              connectionExpiresAt
+                ? `Horário de Brasília. Até ${formatScheduleMoment(connectionExpiresAt)}, quando vence a conexão com o LinkedIn.`
+                : 'Horário de Brasília.'
+            }
+            min={toBrasiliaInputValue(new Date())}
+            max={
+              connectionExpiresAt ? toBrasiliaInputValue(new Date(connectionExpiresAt)) : undefined
+            }
+            value={scheduleValue}
+            error={errors.scheduledAt}
+            onChange={(event) => {
+              setScheduleValue(event.target.value);
+              setErrors((current) => ({ ...current, scheduledAt: undefined }));
+              edited();
+            }}
+          />
+        </S.WhenField>
+      )}
+    </S.WhenGroup>
   );
 
   const describedBy = [counterId, (errors.text || tooLong) && textErrorId]
@@ -477,6 +596,8 @@ export function Editor() {
                 </S.FieldError>
               )}
 
+              {whenControl}
+
               <S.HiddenInput
                 ref={imageInputRef}
                 type="file"
@@ -516,9 +637,11 @@ export function Editor() {
                 <S.Progress>
                   {progress !== null && progress < 1 && fileKind
                     ? `Enviando ${mediaName(fileKind, files.length)}… ${Math.round(progress * 100)}%`
-                    : fileKind === 'VIDEO'
-                      ? 'Publicando no LinkedIn… Vídeos podem levar alguns minutos.'
-                      : 'Publicando no LinkedIn…'}
+                    : scheduling
+                      ? 'Agendando…'
+                      : fileKind === 'VIDEO'
+                        ? 'Publicando no LinkedIn… Vídeos podem levar alguns minutos.'
+                        : 'Publicando no LinkedIn…'}
                 </S.Progress>
               )}
             </div>
@@ -564,6 +687,16 @@ function OutcomeAlert({ outcome, fileKind, fileCount, onRetry }: OutcomeAlertPro
         }
       >
         Post publicado no LinkedIn.
+      </Alert>
+    );
+  }
+
+  if (outcome.kind === 'scheduled') {
+    const { scheduledAt } = outcome.post;
+    return (
+      <Alert variant="success" action={<Link to={paths.history}>Ver no histórico</Link>}>
+        Post agendado{scheduledAt ? ` para ${formatScheduleMoment(scheduledAt)}` : ''}. Ele vai ser
+        publicado sozinho no horário marcado.
       </Alert>
     );
   }

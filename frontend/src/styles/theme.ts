@@ -150,6 +150,8 @@ export const theme = {
     editorMinHeight: '260px',
     editorMinHeightMobile: '200px',
     previewWidth: '380px',
+    /** Campo de data e hora do agendamento (RF19). */
+    scheduleField: '320px',
     loginWidth: '400px',
     contentWidth: '960px',
     editorPageWidth: '1160px',

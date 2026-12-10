@@ -1,5 +1,8 @@
-/** RN13: Publicando → Publicado ou Publicando → Falhou. */
-export type PostStatus = 'PUBLISHING' | 'PUBLISHED' | 'FAILED';
+/**
+ * RN13: Publicando → Publicado ou Publicando → Falhou. Um post agendado começa
+ * em Agendado e passa a Publicando no horário marcado (RF19).
+ */
+export type PostStatus = 'SCHEDULED' | 'PUBLISHING' | 'PUBLISHED' | 'FAILED';
 
 export type MediaType = 'IMAGE' | 'VIDEO';
 
@@ -21,6 +24,10 @@ export type Post = {
   error: string | null;
   createdAt: string;
   publishedAt: string | null;
+  /** RF19: horário marcado; null quando o post foi publicado na hora. */
+  scheduledAt: string | null;
+  /** RN20: os arquivos ainda estão guardados, então o reenvio não os pede de novo. */
+  mediaStored: boolean;
 };
 
 export type CreatePostInput = {
@@ -29,4 +36,6 @@ export type CreatePostInput = {
   linkUrl?: string;
   /** Até 20 imagens ou um vídeo, na ordem em que aparecem no post. */
   files?: File[];
+  /** RF19: com horário (ISO 8601 com fuso), o post é agendado em vez de publicado. */
+  scheduledAt?: string;
 };

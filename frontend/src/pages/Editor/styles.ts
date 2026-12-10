@@ -477,3 +477,81 @@ export const Progress = styled.p`
 export const HiddenInput = styled.input`
   display: none;
 `;
+
+// RF19: publicar agora ou agendar. Ainda não está no Figma; segue o par
+// AttachButton/Select (chip com borda, destaque no escolhido).
+export const WhenGroup = styled.fieldset`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.space[12]};
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+`;
+
+export const WhenLegend = styled.legend`
+  ${visuallyHidden}
+`;
+
+export const WhenOptions = styled.div`
+  display: flex;
+  gap: ${({ theme }) => theme.space[8]};
+`;
+
+export const WhenOption = styled.label<{ $checked: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.space[8]};
+  height: ${({ theme }) => theme.sizes.control};
+  padding: 0 ${({ theme }) => theme.space[16]};
+  background: ${({ $checked, theme }) => ($checked ? theme.colors.fundo.chip : 'transparent')};
+  border: ${({ theme }) => theme.borderWidths.thin} solid
+    ${({ $checked, theme }) => ($checked ? theme.colors.destaque.base : theme.colors.borda.padrao)};
+  border-radius: ${({ theme }) => theme.radii.pill};
+  color: ${({ $checked, theme }) =>
+    $checked ? theme.colors.texto.principal : theme.colors.texto.secundario};
+  font-size: ${({ theme }) => theme.fontSizes.md};
+  font-weight: ${({ theme }) => theme.fontWeights.medium};
+  cursor: pointer;
+  transition:
+    background ${({ theme }) => theme.transitions.fast},
+    color ${({ theme }) => theme.transitions.fast};
+
+  input {
+    ${visuallyHidden}
+  }
+
+  /* O rádio fica escondido; o foco aparece no rótulo (RNF12) */
+  &:has(input:focus-visible) {
+    outline: ${({ theme }) => theme.borderWidths.focus} solid
+      ${({ theme }) => theme.colors.destaque.base};
+    outline-offset: 2px;
+  }
+
+  &:hover {
+    color: ${({ theme }) => theme.colors.texto.principal};
+  }
+
+  &:has(input:disabled) {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  svg {
+    width: ${({ theme }) => theme.sizes.iconSmall};
+    height: ${({ theme }) => theme.sizes.iconSmall};
+    color: ${({ $checked, theme }) =>
+      $checked ? theme.colors.destaque.base : theme.colors.texto.secundario};
+  }
+`;
+
+export const WhenField = styled.div`
+  width: 100%;
+  max-width: ${({ theme }) => theme.sizes.scheduleField};
+
+  /* Ícone e calendário nativos do datetime-local no tema escuro */
+  input {
+    color-scheme: dark;
+  }
+`;
