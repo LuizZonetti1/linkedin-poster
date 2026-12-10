@@ -173,7 +173,7 @@ model Post {
 
 **Quem protege os dados:** sem RLS, a proteção é do código. Todo service filtra por `userId` vindo do JWT (`where: { userId: req.user.id }`), nunca por um id que veio do body.
 
-**Onde o banco roda:** em aberto. Neon (que você já conhece) ou o Postgres do Supabase, só como banco. Para o Prisma é indiferente: muda só a `DATABASE_URL`.
+**Onde o banco roda:** no Postgres do Supabase, usado só como banco (o `.env.example` já aponta para ele). Para o Prisma, trocar de provedor muda só a `DATABASE_URL`. Na v2, o mesmo projeto do Supabase guarda a mídia dos posts agendados (veja [Agendamento (v2)](#agendamento-v2)).
 
 ## Mídia
 
@@ -185,7 +185,7 @@ Na v1 a mídia não é guardada: o arquivo chega na API, vai direto para o Linke
 
 **Pacote extra:** o `multer` não estava na sua lista de dependências, mas o Express sozinho não lê upload de arquivos.
 
-**O que se perde:** o histórico não mostra miniatura, e "Tentar de novo" num post com mídia pede os arquivos de novo, na mesma quantidade. Se isso incomodar, a v2 guarda o arquivo num storage (Supabase Storage ou Cloudflare R2).
+**O que se perde:** o histórico não mostra miniatura, e "Tentar de novo" num post com mídia pede os arquivos de novo, na mesma quantidade. A v2 traz o Supabase Storage, primeiro como guarda temporária da mídia dos posts agendados (ADR 9). Depois, o mesmo bucket pode guardar miniaturas.
 
 ## Backend (API em Express)
 
@@ -303,6 +303,7 @@ O site fica público e guarda uma credencial que publica em seu nome. A seguran�
 | `JWT_SECRET` | `.env` do backend | Nunca: com ele, qualquer um forja um login |
 | `LINKEDIN_CLIENT_SECRET` | `.env` do backend | Nunca |
 | `DATABASE_URL` | `.env` do backend | Nunca |
+| `SUPABASE_SECRET_KEY` (v2) | `.env` do backend | Nunca: dá acesso total ao projeto do Supabase, passando por cima do RLS |
 | Access token do LinkedIn | Banco; nenhuma rota o devolve | Nunca |
 | Senha | Banco, só o hash bcrypt | O texto puro nunca é guardado |
 
@@ -371,7 +372,9 @@ linkedin-poster/
 | Ambiente | Front | API | Banco |
 | --- | --- | --- | --- |
 | Local | `yarn dev` (localhost:5173) | `yarn dev` = `tsx watch src/server.ts` (localhost:3333) | Postgres na nuvem (branch de dev) ou Docker |
-| Produção | Vercel | Render ou Railway (em aberto) | Neon ou Supabase (em aberto) |
+| Produção | Vercel | Render (plano gratuito) | Supabase (Postgres) |
+
+**O Render não dorme:** no plano gratuito, o Render desliga o servidor depois de uns 15 minutos sem acesso. Um monitor externo chama a API a cada 5 minutos, então ela fica sempre ligada. É isso que permite o publicador de agendados da v2 rodar dentro da própria API (ADR 10). O plano dá 750 horas por mês, somando todos os serviços gratuitos da conta, e um serviço ligado o mês inteiro usa cerca de 744. Por isso, a API precisa ser o único serviço gratuito da conta.
 
 O app do LinkedIn precisa das duas URLs de callback cadastradas: a local e a de produção. Para testar sem expor nada, publique com visibilidade `CONNECTIONS` ou apague o post de teste logo depois.
 
@@ -389,6 +392,8 @@ Um ADR (*Architecture Decision Record*) registra uma decisão, as alternativas e
 | 6 | Publicação síncrona (o front espera) | Fila + worker | Um post por vez, termina em segundos | Vídeos grandes deixam a requisição longa |
 | 7 | zod em vez de yup | yup | Tipos TypeScript gerados do schema; o mesmo zod valida o `.env` | Nenhuma relevante |
 | 8 | Sem controllers: rota chama service | Camada de controllers | Segue o padrão dos outros projetos do Luiz | Rotas podem engordar se a regra vazar do service |
+| 9 | v2: Supabase Storage como guarda temporária da mídia agendada; o arquivo é apagado depois de publicar | Cloudflare R2 (pede conta nova com cartão e, na prática, o `@aws-sdk/client-s3`); disco do Render (apagado a cada deploy); coluna `bytea` no Postgres (pesa no banco de 500 MB) | Já é o projeto do banco, sem conta nova; a API REST do Storage se chama com `fetch`, sem biblioteca; o limite de 50 MB por arquivo do plano grátis é o mesmo da RN04 | 1 GB no plano grátis (uns 10 posts agendados de 100 MB ao mesmo tempo); uma chave secreta a mais no `.env` |
+| 10 | v2: publicador de agendados dentro da API, com `setInterval` de 60 s | `node-cron`; cron externo chamando uma rota protegida | O monitor externo mantém o Render ligado; `setInterval` não precisa de biblioteca | O post sai até 1 ou 2 minutos depois do horário; se o monitor parar e o servidor dormir, os agendados só saem quando ele acordar |
 
 ## Próximos passos
 
@@ -397,7 +402,103 @@ A arquitetura da v1 aguenta as próximas etapas sem reescrita: cada uma acrescen
 | Etapa | O que entra | Peças novas |
 | --- | --- | --- |
 | v2: melhorar com IA | Botão que reescreve o texto antes de publicar | `POST /posts/improve` + API do Claude (`ANTHROPIC_API_KEY` no backend), tela de comparar versões |
-| v2: agendamento | Escolher data e hora do post | Campo `scheduledAt`, status `SCHEDULED`, um job (`node-cron`) que publica os vencidos; exige guardar a mídia |
-| v2: storage de mídia | Miniaturas e retry sem reenviar | Supabase Storage ou R2 + campo `mediaKey` |
+| v2: agendamento | Escolher data e hora do post | Campo `scheduledAt`, status `SCHEDULED`, modelo `PostMedia`, bucket privado no Supabase Storage como guarda temporária e um publicador a cada minuto dentro da API. Desenho em [Agendamento (v2)](#agendamento-v2) |
+| v2: storage de mídia | Miniaturas e retry sem reenviar | O mesmo bucket do agendamento, sem apagar o arquivo depois de publicar |
 | v3: vários usuários | Abrir para outras pessoas | Rota de cadastro, token do LinkedIn criptografado, limite de uso por usuário |
 | v3: pagamento | Plano pago simbólico | Stripe Checkout + rota de webhook + modelo `Subscription` |
+
+## Agendamento (v2)
+
+Desenho decidido em 10/12/2026 para o RFF03; ainda não implementado. A API do LinkedIn publica na hora e não tem campo de agendamento para posts de perfil pessoal. Por isso, quem guarda o post e publica no horário é a própria API.
+
+1. **Ao agendar,** a API valida o post como na v1, guarda os arquivos num bucket privado do Supabase Storage e grava o post como `SCHEDULED`. Nada vai ao LinkedIn ainda.
+2. **A cada minuto,** um publicador dentro da API procura os posts `SCHEDULED` com horário vencido, baixa os arquivos do bucket e publica pelo mesmo caminho da v1 (a função `publish` do `PostsService`).
+3. **Depois de publicar,** os arquivos são apagados do bucket. O storage é só uma área de espera, e a regra "mídia não é guardada" continua valendo para tudo que já foi publicado.
+
+### Banco
+
+```
+enum PostStatus {
+  SCHEDULED   // novo
+  PUBLISHING
+  PUBLISHED
+  FAILED
+}
+
+model Post {
+  // ...campos da v1
+  scheduledAt DateTime?   // UTC; null = publicação imediata
+  media       PostMedia[]
+
+  @@index([status, scheduledAt])   // consulta do publicador
+}
+
+/// Arquivo guardado no bucket enquanto o post espera ou ainda pode ser reenviado.
+model PostMedia {
+  id          String    @id @default(uuid())
+  postId      String
+  post        Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  position    Int       // ordem no post (0 a 19)
+  storageKey  String    // {userId}/{postId}/{position}
+  mimeType    String
+  size        Int
+  deleteAfter DateTime? // a partir de quando a limpeza pode apagar o arquivo
+
+  @@unique([postId, position])
+}
+```
+
+Uma linha de `PostMedia` existe enquanto o arquivo existe no bucket. O `mediaType` e o `mediaCount` do `Post` continuam como na v1 e são o que o histórico mostra.
+
+### Storage
+
+- Bucket privado `scheduled-media`, no mesmo projeto do Supabase do banco. O bucket é configurado com limite de 50 MB por arquivo e só os tipos da RN04, como segunda barreira além do multer.
+- Só o backend acessa, por `lib/storageClient.ts` (`upload`, `download`, `remove`), com `fetch` nativo na API REST do Storage (`/storage/v1/object/...`) e a chave secreta do projeto. Segue o mesmo padrão do `linkedinClient.ts` e não precisa de biblioteca nova.
+- Variáveis novas no `.env` do backend: `SUPABASE_URL`, `SUPABASE_SECRET_KEY` e `SUPABASE_STORAGE_BUCKET`.
+- Plano grátis: 1 GB. Só ocupam espaço os posts agendados e os que falharam há menos de 7 dias.
+- **A conferir na implementação:** a Supabase recomenda o envio *resumable* para arquivos acima de 6 MB. Antes de decidir, testar o envio padrão com um vídeo de 50 MB.
+
+### Agendar
+
+1. No Editor, o usuário preenche o campo "Agendar para" (data e hora no fuso de Brasília). O front envia `scheduledAt` em ISO 8601, com o fuso, no mesmo `POST /posts`.
+2. O zod confere o formato. O service confere a regra: o horário precisa estar no futuro e antes do `expiresAt` da conexão com o LinkedIn, porque o token tem que estar válido na hora de publicar.
+3. O service gera o id do post, envia cada arquivo ao bucket e só então cria o `Post` (`SCHEDULED`) e os `PostMedia` numa única operação. Se gravar no banco falhar, ele apaga do bucket o que já tinha subido.
+4. A API responde `201` com o post agendado.
+
+### Publicador
+
+No `server.ts`, depois do `listen`, um `setInterval` de 60 s chama `postsService.publishDue()`. Cada rodada:
+
+1. Pula a vez se a rodada anterior ainda não terminou (um vídeo grande, por exemplo).
+2. Destrava publicações interrompidas, como o `releaseStalePublishing` já faz na v1.
+3. Busca os posts `SCHEDULED` com `scheduledAt <= agora`, do mais antigo ao mais novo, e trata um por vez, porque cada um pode ocupar até 100 MB de memória.
+4. Troca o status de `SCHEDULED` para `PUBLISHING` numa operação condicional (`updateMany` com `status: 'SCHEDULED'` no `where`). Se nenhuma linha mudar, outra rodada já pegou o post. Se o índice "um post publicando por usuário" barrar a troca, o usuário está publicando outro post naquele instante, e este fica para a próxima rodada.
+5. Busca a conexão com o LinkedIn. Se ela tiver vencido, o post vira `FAILED` com o motivo.
+6. Baixa os arquivos do bucket, monta os buffers e chama o mesmo `publish` da v1.
+7. **Sucesso:** `PUBLISHED`, e os arquivos e as linhas de `PostMedia` são apagados. Se apagar falhar, o post continua publicado; a linha fica com `deleteAfter = agora` e a limpeza tenta de novo.
+8. **Falha:** `FAILED` com o motivo (RN14). Os arquivos ganham `deleteAfter = agora + 7 dias`, para o reenvio não pedir os arquivos.
+9. **Limpeza:** apaga do bucket os arquivos com `deleteAfter` vencido, e as linhas deles.
+
+### Endpoints
+
+| Método e rota | O que muda |
+| --- | --- |
+| `POST /posts` | Aceita `scheduledAt` opcional. Com ele, o post é agendado em vez de publicado na hora |
+| `PATCH /posts/:id/schedule` | Novo: muda a data e a hora de um post `SCHEDULED` |
+| `DELETE /posts/:id` | Novo: cancela um post `SCHEDULED` e apaga os arquivos e o post. Posts publicados continuam intocados (RN11) |
+| `POST /posts/:id/retry` | Se os arquivos ainda estão no bucket, reenvia sem pedi-los; senão, pede como na v1 (RN08) |
+| `GET /posts` | Devolve `scheduledAt`; o histórico mostra os agendados com a data marcada |
+
+### Riscos
+
+| Risco | O que acontece | Defesa |
+| --- | --- | --- |
+| Deploy ou reinício do Render | O servidor fica fora por alguns minutos | O publicador busca todos os vencidos: o post sai atrasado, mas não se perde. Uma publicação cortada no meio vira `FAILED` pelo destravamento, com o aviso para conferir no LinkedIn antes de reenviar |
+| O monitor externo para | O Render dorme e o `setInterval` para junto | Os agendados esperam e saem quando o servidor acordar |
+| A conexão com o LinkedIn vence antes do horário | O LinkedIn recusaria o post | O agendamento só aceita horários antes do `expiresAt` |
+| O bucket enche (1 GB) | O envio ao storage falha | O agendamento é recusado com uma mensagem clara; os arquivos saem ao publicar, ao cancelar ou 7 dias depois de uma falha |
+| A chave secreta do Supabase vaza | Acesso total ao projeto | Fica só no `.env` do backend e nunca aparece em log nem em resposta |
+
+### Testes
+
+O `publishDue()` é testado chamando a função direto, sem esperar o timer, com o Storage e o LinkedIn simulados, como na v1. Casos mínimos: um post vencido é publicado e os arquivos são apagados; um post não vencido fica parado; uma falha guarda os arquivos por 7 dias; duas rodadas ao mesmo tempo publicam o post uma vez só.

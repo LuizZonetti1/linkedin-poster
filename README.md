@@ -142,12 +142,12 @@ Depois disso, remova também o acesso do app no LinkedIn: *Configurações → P
 
 ## Deploy
 
-A v1 ainda não foi publicada. Pela arquitetura, o front vai para a Vercel, a API para o Render ou o Railway e o banco fica no Supabase. Pontos a acertar:
+A v1 ainda não foi publicada. Pela arquitetura, o front vai para a Vercel, a API para o Render e o banco fica no Supabase. Pontos a acertar:
 
 - **API:** `NODE_ENV=production` (a API passa a exigir URLs `https://`), `DATABASE_URL` com a string do *Session pooler*, `FRONTEND_URL` com a URL do front e `LINKEDIN_REDIRECT_URI` com `https://{api}/linkedin/callback`. Antes de subir, rode `yarn prisma migrate deploy`; o comando de start é `yarn start`.
 - **Front:** `VITE_API_URL` com a URL da API e build com `yarn build`. O `frontend/vercel.json` manda todas as rotas para o `index.html`; sem isso, o retorno do OAuth para `/conta` daria 404.
 - **LinkedIn:** cadastre a URL de callback de produção no app, além da local.
-- **Planos gratuitos (RNF20):** no Render gratuito, a API dorme após um período sem uso e a primeira requisição demora mais.
+- **Planos gratuitos (RNF20):** no Render gratuito, a API dorme depois de uns 15 minutos sem uso. Um monitor externo chama a API a cada 5 minutos para mantê-la ligada, o que o agendamento da v2 exige. As 750 horas mensais do plano só cobrem um serviço ligado o mês inteiro.
 
 ## Rastreabilidade
 

@@ -406,15 +406,32 @@ Estes requisitos ficam registrados para as próximas versões e não devem ser c
 | --- | --- | --- | --- |
 | RFF01 | Melhorar o texto do post com IA antes de publicar, comparando original e versão sugerida | v2 | API do Claude |
 | RFF02 | Salvar rascunhos | v2 | — |
-| RFF03 | Agendar a publicação para data e hora | v2 | RFF02, RFF04 |
-| RFF04 | Guardar a mídia, com miniatura no histórico e reenvio sem novo upload | v2 | Serviço de storage |
+| RFF03 | Agendar a publicação para data e hora (regras em 9.1) | v2 | Supabase Storage (guarda temporária) |
+| RFF04 | Guardar a mídia, com miniatura no histórico e reenvio sem novo upload | v2 | Supabase Storage (o mesmo bucket do RFF03) |
 | RFF05 | Card de link com título, descrição e miniatura | v2 | RFF04 |
 | RFF06 | Recuperar a senha por e-mail | v2 | Serviço de e-mail |
 | RFF07 | Versão produto: cadastro aberto, vários usuários, política de privacidade e termos de uso | v3 | Revisão dos termos do LinkedIn |
 | RFF08 | Plano pago com Stripe | v3 | RFF07 |
-| RFF09 | Post com várias imagens ou PDF | v3 | — |
+| RFF09 | Post com PDF (documento); várias imagens já estão na v1 (RF08) | v3 | — |
 | RFF10 | Editar e excluir posts publicados pelo sistema | v3 | — |
 | RFF11 | Métricas de engajamento dos posts | Sem previsão | Permissão restrita do LinkedIn |
+
+### 9.1 Agendamento (RFF03)
+
+Decidido em 10/12/2026. O LinkedIn não agenda posts de perfil pessoal pela API, então o próprio LinkPost guarda o post e publica no horário. O desenho técnico está no Documento de Arquitetura, seção "Agendamento (v2)".
+
+**Regras previstas.** Elas viram regras de negócio (RN) com ID quando o agendamento entrar numa versão.
+
+1. O usuário escolhe data e hora no fuso de Brasília. O horário precisa estar no futuro e antes do fim da validade da conexão com o LinkedIn.
+2. O post sai em geral até 2 minutos depois do horário marcado. Se o servidor estiver fora do ar nesse momento, o post sai assim que ele voltar.
+3. Até a publicação começar, um post agendado pode ter a data e a hora alteradas ou ser cancelado. Para mudar o texto ou os anexos, o usuário cancela e agenda de novo.
+4. Cancelar apaga o post e os arquivos dele; ele não fica no histórico.
+5. As imagens e o vídeo de um post agendado ficam guardados temporariamente no Supabase Storage e são apagados assim que o post é publicado ou cancelado.
+6. Se a publicação agendada falhar, o post vira Falhou com o motivo (RN14), e os arquivos ficam guardados por 7 dias. Nesse prazo, Tentar novamente não pede os arquivos; depois dele, vale a RN08.
+7. Status de um post agendado: Agendado → Publicando → Publicado ou Falhou.
+8. Só um post é publicado por vez (RN07). Se o usuário estiver publicando outro post no horário marcado, o agendado sai na rodada seguinte, um minuto depois.
+
+**Dados (seção 8.1).** Quando o agendamento entrar, a tabela de dados armazenados ganha uma linha: imagens e vídeos de posts agendados, guardados para publicar no horário, até a publicação ou o cancelamento, ou até 7 dias depois de uma falha.
 
 ## 10. Matriz de rastreabilidade
 
