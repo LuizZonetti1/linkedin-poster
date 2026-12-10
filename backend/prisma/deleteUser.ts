@@ -30,8 +30,17 @@ if (!databaseUrl.success || !email.success) {
 
 const prisma = createPrismaClient(databaseUrl.data);
 
-function describe(summary: { posts: number; linkedinConnections: number }) {
-  return `${summary.posts} post(s), ${summary.linkedinConnections} conexão(ões) com o LinkedIn e a conta`;
+function describe(summary: { posts: number; linkedinConnections: number; storedFiles: number }) {
+  return `${summary.storedFiles} arquivo(s) guardado(s), ${summary.posts} post(s), ${summary.linkedinConnections} conexão(ões) com o LinkedIn e a conta`;
+}
+
+/**
+ * O cliente do Storage valida o .env inteiro ao carregar; por isso ele só é
+ * importado na hora de apagar arquivos de verdade.
+ */
+async function removeFiles(keys: string[]) {
+  const { storageClient } = await import('../src/lib/storageClient');
+  await storageClient.remove(keys);
 }
 
 try {
@@ -45,8 +54,10 @@ try {
     }
   } else {
     const summary = await deleteUserData(
-      (work) => prisma.$transaction((tx) => work(tx as unknown as DeleteDb)),
+      // O Storage é chamado dentro da transação: o padrão de 5 s do Prisma é pouco
+      (work) => prisma.$transaction((tx) => work(tx as unknown as DeleteDb), { timeout: 60_000 }),
       email.data,
+      removeFiles,
     );
     console.log(
       summary.found
