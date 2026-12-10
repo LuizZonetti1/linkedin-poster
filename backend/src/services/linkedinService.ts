@@ -123,6 +123,8 @@ export const linkedinService = {
     return {
       accessToken: account.accessToken,
       authorUrn: `urn:li:person:${account.personSub}`,
+      // RN15: um agendamento só vale até o fim da conexão
+      expiresAt: account.expiresAt,
     };
   },
 

@@ -3,7 +3,7 @@ import { postsController } from '../controllers/postsController';
 import { ensureAuthenticated } from '../middleware/ensureAuthenticated';
 import { uploadMediaFiles } from '../middleware/upload';
 import { validate } from '../middleware/validate';
-import { createPostSchema, postIdParamsSchema } from '../schemes/postSchemes';
+import { createPostSchema, postIdParamsSchema, reschedulePostSchema } from '../schemes/postSchemes';
 
 export const postsRoutes = Router();
 
@@ -23,3 +23,9 @@ postsRoutes.post(
   uploadMediaFiles,
   postsController.retry,
 );
+postsRoutes.patch(
+  '/:id/schedule',
+  validate({ params: postIdParamsSchema, body: reschedulePostSchema }),
+  postsController.reschedule,
+);
+postsRoutes.delete('/:id', validate({ params: postIdParamsSchema }), postsController.cancel);

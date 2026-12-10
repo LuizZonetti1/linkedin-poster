@@ -934,14 +934,32 @@ describe('POST /posts/:id/retry (UC06)', () => {
 });
 
 describe('posts publicados não são editados nem excluídos (RN11)', () => {
-  it('não existe rota para editar ou apagar um post', async () => {
+  it('não existe rota para editar um post', async () => {
     const { user, auth } = await createConnectedUser();
     const post = await createPost(user.id, { status: 'PUBLISHED' });
 
-    for (const method of ['patch', 'put', 'delete'] as const) {
+    for (const method of ['patch', 'put'] as const) {
       const response = await request(app)[method](`/posts/${post.id}`).set('Authorization', auth);
       expect(response.status).toBe(404);
     }
-    expect(await db.post.findUnique({ where: { id: post.id } })).not.toBeNull();
+  });
+
+  it('cancelar e mudar o horário só valem para agendados: o publicado fica (RN17)', async () => {
+    const { user, auth } = await createConnectedUser();
+    const post = await createPost(user.id, { status: 'PUBLISHED' });
+
+    const cancel = await request(app).delete(`/posts/${post.id}`).set('Authorization', auth);
+    const reschedule = await request(app)
+      .patch(`/posts/${post.id}/schedule`)
+      .set('Authorization', auth)
+      .send({ scheduledAt: new Date(Date.now() + DAY_MS).toISOString() });
+
+    for (const response of [cancel, reschedule]) {
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe('POST_NOT_SCHEDULED');
+    }
+    expect(await db.post.findUnique({ where: { id: post.id } })).toMatchObject({
+      status: 'PUBLISHED',
+    });
   });
 });

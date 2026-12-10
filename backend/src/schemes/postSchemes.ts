@@ -12,6 +12,11 @@ export function composePostText(text: string, linkUrl?: string | null) {
 const emptyToUndefined = (value: unknown) =>
   typeof value === 'string' && value.trim() === '' ? undefined : value;
 
+// RN15: data e hora com fuso, ex.: 2026-12-10T20:00:00-03:00 (o front manda o de Brasília)
+const scheduleDateTime = z.iso
+  .datetime({ offset: true, error: 'Informe uma data e hora válidas para agendar.' })
+  .transform((value) => new Date(value));
+
 const httpUrl = z
   .url({
     protocol: /^https?$/,
@@ -36,6 +41,8 @@ export const createPostSchema = z
         .enum(['PUBLIC', 'CONNECTIONS'], { error: 'Visibilidade deve ser Público ou Só conexões.' })
         .default('PUBLIC'),
     ),
+    // RF19: com horário, o post é agendado em vez de publicado na hora
+    scheduledAt: z.preprocess(emptyToUndefined, scheduleDateTime.optional()),
   })
   .refine((data) => composePostText(data.text, data.linkUrl).length <= MAX_POST_LENGTH, {
     path: ['text'],
@@ -47,3 +54,13 @@ export type CreatePostInput = z.infer<typeof createPostSchema>;
 export const postIdParamsSchema = z.object({
   id: z.uuid('Post não encontrado.'),
 });
+
+/** RF20: novo horário de um post agendado. */
+export const reschedulePostSchema = z.object({
+  scheduledAt: z.preprocess(
+    emptyToUndefined,
+    z.string({ error: 'Informe a nova data e hora.' }).pipe(scheduleDateTime),
+  ),
+});
+
+export type ReschedulePostInput = z.infer<typeof reschedulePostSchema>;
