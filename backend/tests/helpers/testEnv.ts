@@ -10,4 +10,7 @@ export const testEnv = {
   LINKEDIN_CLIENT_SECRET: 'client-secret-teste',
   LINKEDIN_REDIRECT_URI: 'http://localhost:3333/linkedin/callback',
   LINKEDIN_API_VERSION: '202611',
+  SUPABASE_URL: 'https://projeto-teste.supabase.co',
+  SUPABASE_SECRET_KEY: 'chave-secreta-do-supabase-falsa',
+  SUPABASE_STORAGE_BUCKET: 'scheduled-media',
 } satisfies Record<string, string>;

@@ -18,11 +18,18 @@ const envSchema = z
     LINKEDIN_REDIRECT_URI: z.url(),
     // RNF18: versão da API do LinkedIn configurável, no formato AAAAMM
     LINKEDIN_API_VERSION: z.string().regex(/^\d{6}$/, 'use o formato AAAAMM, ex.: 202611'),
+    // RF19/RNF25: bucket privado do Supabase Storage onde a mídia agendada espera o horário
+    SUPABASE_URL: z.url(),
+    SUPABASE_SECRET_KEY: z.string().min(1),
+    SUPABASE_STORAGE_BUCKET: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9._-]*$/, 'use só letras minúsculas, números, ".", "_" e "-"')
+      .default('scheduled-media'),
   })
   .superRefine((data, ctx) => {
-    // RNF06: em produção, o front e o retorno do OAuth só por HTTPS
+    // RNF06: em produção, o front, o retorno do OAuth e o Storage só por HTTPS
     if (data.NODE_ENV !== 'production') return;
-    for (const key of ['FRONTEND_URL', 'LINKEDIN_REDIRECT_URI'] as const) {
+    for (const key of ['FRONTEND_URL', 'LINKEDIN_REDIRECT_URI', 'SUPABASE_URL'] as const) {
       if (!data[key].startsWith('https://')) {
         ctx.addIssue({ code: 'custom', path: [key], message: 'em produção, use uma URL https://' });
       }

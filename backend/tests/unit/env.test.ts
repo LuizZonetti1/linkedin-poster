@@ -36,6 +36,15 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ ...testEnv, NODE_ENV: 'production' })).toThrow(
       /FRONTEND_URL: em produção, use uma URL https:\/\/[\s\S]*LINKEDIN_REDIRECT_URI/,
     );
+    expect(() =>
+      parseEnv({
+        ...testEnv,
+        NODE_ENV: 'production',
+        FRONTEND_URL: 'https://linkpost.exemplo.com',
+        LINKEDIN_REDIRECT_URI: 'https://api.linkpost.exemplo.com/linkedin/callback',
+        SUPABASE_URL: 'http://127.0.0.1:54321',
+      }),
+    ).toThrow(/SUPABASE_URL: em produção, use uma URL https:\/\//);
 
     const env = parseEnv({
       ...testEnv,
@@ -44,6 +53,18 @@ describe('parseEnv', () => {
       LINKEDIN_REDIRECT_URI: 'https://api.linkpost.exemplo.com/linkedin/callback',
     });
     expect(env.NODE_ENV).toBe('production');
+  });
+
+  it('exige a URL e a chave do Supabase, e usa o bucket scheduled-media por padrão (RF19)', () => {
+    const { SUPABASE_SECRET_KEY: _key, ...withoutKey } = testEnv;
+    expect(() => parseEnv(withoutKey)).toThrow(/SUPABASE_SECRET_KEY/);
+
+    const { SUPABASE_STORAGE_BUCKET: _bucket, ...withoutBucket } = testEnv;
+    expect(parseEnv(withoutBucket).SUPABASE_STORAGE_BUCKET).toBe('scheduled-media');
+
+    expect(() => parseEnv({ ...testEnv, SUPABASE_STORAGE_BUCKET: 'Mídia Agendada' })).toThrow(
+      /SUPABASE_STORAGE_BUCKET/,
+    );
   });
 
   it('recusa JWT_SECRET curto', () => {
